@@ -13,7 +13,7 @@ players can duel **random real players** in PvP.
 - **Arena** — 8 escalating opponents, round-by-round combat logs, gold / XP / fame rewards, leveling
 - **Equipment shop** — 12 items across weapon / armor / amulet / boots slots, buy & equip
 - **Turns** — 12 max, regenerating 1 every 5 minutes; resting at the Inn restores them
-- **Red Dragon Inn** — full heal, and while checked in you are **safe from PvP duels**
+- **Red Dragon Inn** — resting costs **10 gold**: full heal + turns restored, and while checked in you are **safe from PvP duels**
 - **Clans** — found a clan for 200 gold; your tag shows on the rank board
 - **Hall of Fame** — player fighters ranked alongside the arena legends
 - **PvP section** — challenge a specific rival, a **Multiplayer Rank Board**

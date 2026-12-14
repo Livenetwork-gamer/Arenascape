@@ -458,8 +458,11 @@ $('clanForm').addEventListener('submit', async e => {
 });
 $('btnInnRest').addEventListener('click', async () => {
   const me = active(); if (!me) return;
+  if (me.atInn) { toast('You are already resting at the Red Dragon Inn.'); return; }
+  if (me.gold < 10) { toast('Resting at the Inn costs 10 gold — you only have ' + me.gold + '. Win a bout in the Arena to earn more.'); return; }
+  me.gold -= 10;
   me.atInn = true; me.hp = effectiveStats(me).maxHp; me.turns = MAX_TURNS; me.lastTurnAt = Date.now();
-  toast('You rest at the Red Dragon Inn: fully healed, turns restored, safe from duels.');
+  toast('You rest at the Red Dragon Inn (-10 gold): fully healed, turns restored, safe from duels.');
   await persistFighter(me); renderAll();
 });
 $('btnInnLeave').addEventListener('click', async () => {
