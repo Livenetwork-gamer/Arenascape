@@ -36,6 +36,8 @@ form input[type=text],form label input{width:100%}
 .fighter-list{display:flex;flex-direction:column;gap:10px;margin:12px 0}
 .log{background:#0b0d12;border:1px solid var(--border);border-radius:10px;padding:14px;white-space:pre-wrap;overflow-wrap:break-word;min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5}
 .small-log{min-height:56px}
+.inline-recap{grid-column:1/-1;border-color:var(--accent);animation:recapIn .25s ease-out}
+@keyframes recapIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 .pvp-hero{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;background:#241a12;border:1px solid #5a431d;border-radius:12px;padding:16px;margin-bottom:14px}
 #rankBoard,#hallList{overflow-x:auto;-webkit-overflow-scrolling:touch}
 table{width:100%;border-collapse:collapse} th,td{padding:8px;border-bottom:1px solid var(--border);text-align:left} th{color:var(--accent)}

@@ -259,6 +259,17 @@ function toast(msg) {
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+function showInlineLog(anchor, text) {
+  // Show a fight recap directly under the action that caused it.
+  document.querySelectorAll('.inline-recap').forEach(el => el.remove());
+  if (!anchor) return;
+  const div = document.createElement('div');
+  div.className = 'log inline-recap';
+  div.textContent = text;
+  anchor.after(div);
+  setTimeout(() => { try { div.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }, 60);
+}
+
 function renderAll() {
   const me = active();
   renderLobby();
@@ -351,10 +362,11 @@ async function arenaFight(idx) {
     log.push('🏆 Victory! +' + opp.gold + ' gold, +' + opp.fame + ' fame, +' + opp.xp + ' XP.');
     gainXp(me, opp.xp, log);
   } else { me.losses++; log.push('💀 Defeat. Heal at the Red Dragon Inn and try a weaker opponent.'); }
-  $('combatLog').textContent = log.join('\n');
   await recordFight(me, { type: 'arena', opponent: opp.name, won: r.won, text: (r.won ? 'Beat ' : 'Lost to ') + opp.name + ' in ' + r.rounds + ' rounds', when: new Date().toLocaleString() });
   if (!remoteMode) { /* recordFight already saved */ }
-  renderAll(); $('combatLog').textContent = log.join('\n');
+  renderAll();
+  const foughtBtn = document.querySelector('[data-arena="' + idx + '"]');
+  showInlineLog(foughtBtn ? foughtBtn.closest('.opp') : null, log.join('\n'));
 }
 async function buyItem(id) {
   const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
@@ -374,9 +386,9 @@ async function pvpDuel(defenderId) {
   if (defender.atInn) { toast(defender.name + ' is resting at the Red Dragon Inn and cannot be dueled.'); return; }
   if (me.hp <= 0 || defender.hp <= 0) { toast('A fighter with 0 HP cannot duel — heal at the Inn first.'); return; }
   if (!spendTurns(me, 2)) { renderAll(); return; }
-  await runPvp(me, defender);
+  await runPvp(me, defender, 'duel');
 }
-async function runPvp(me, defender) {
+async function runPvp(me, defender, source) {
   const r = simulateFight(me, defender, true);
   const log = r.log.slice();
   const winner = r.won ? me : defender;
@@ -389,7 +401,6 @@ async function runPvp(me, defender) {
   const lNew = elo(loser.rating, winner.rating, false);
   winner.rating = wNew; loser.rating = lNew;
   log.push('🏆 ' + winner.name + ' wins the duel! +6 fame, +25 gold. Ratings: ' + winner.name + ' → ' + winner.rating + ', ' + loser.name + ' → ' + loser.rating + '.');
-  $('pvpLog').textContent = log.join('\n');
   await recordPvpResult(winner, loser, log);
   if (!remoteMode) {
     const dLocal = localFighter(defender.id); if (dLocal && dLocal !== defender) Object.assign(dLocal, defender);
@@ -398,7 +409,11 @@ async function runPvp(me, defender) {
   }
   state.history.unshift({ type: 'pvp', text: 'PvP: ' + me.name + ' vs ' + defender.name + ' — ' + winner.name + ' won', when: new Date().toLocaleString() });
   if (!remoteMode) saveLocal();
-  renderAll(); $('pvpLog').textContent = log.join('\n');
+  renderAll();
+  let anchor = null;
+  if (source === 'random') anchor = document.querySelector('.pvp-hero');
+  else { const duelBtn = document.querySelector('[data-duel="' + defender.id + '"]'); anchor = duelBtn ? duelBtn.closest('.fighter') : document.querySelector('.pvp-hero'); }
+  showInlineLog(anchor, log.join('\n'));
 }
 
 /* ---------------- Wire up ---------------- */
@@ -422,6 +437,7 @@ document.querySelectorAll('[data-stat]').forEach(b => b.addEventListener('click'
   gainXp(me, 15, log);
   $('trainLog').textContent = log.join('\n');
   await persistFighter(me); renderAll(); $('trainLog').textContent = log.join('\n');
+  try { $('trainLog').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
 }));
 $('createForm').addEventListener('submit', async e => {
   e.preventDefault(); const fd = new FormData(e.target);
@@ -461,7 +477,7 @@ $('btnRandomPvp').addEventListener('click', async () => {
   if (opp.hp <= 0) { toast(opp.name + ' was matched but is knocked out — try again for another opponent.'); return; }
   if (!spendTurns(me, 2)) { renderAll(); return; }
   toast('🎲 Matched against ' + opp.name + ' (Lvl ' + opp.level + ', rating ' + opp.rating + ')!');
-  await runPvp(me, opp);
+  await runPvp(me, opp, 'random');
 });
 $('btnSwitch').addEventListener('click', () => { state.activeId = null; if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 $('btnRefreshRemote').addEventListener('click', refreshRemote);
