@@ -35,15 +35,17 @@ const OPPONENTS = [
   { name: 'Og the Mountain', level: 6, hp: 55, attack: 10, strength: 11, defense: 6, gold: 130, xp: 160, fame: 35 },
   { name: 'Lady Vex', level: 8, hp: 68, attack: 13, strength: 12, defense: 8, gold: 180, xp: 220, fame: 50 },
   { name: 'The Arena Champion', level: 10, hp: 90, attack: 16, strength: 15, defense: 10, gold: 300, xp: 350, fame: 90 },
-  // Multi-turn tiers (added Dec 14, 2026): each tier up multiplies HP and
-  // rewards ~2.5x; attack/strength/defense scale up too, tuned so the
-  // bosses stay beatable at endgame instead of one-shotting everyone.
+  // Multi-turn tiers (added Dec 14, 2026; cranked to FULL compounding the
+  // same day at Michael's direction — "mean as fuck"): every stat and
+  // reward multiplies 2.5x per turn-cost step up the ladder (2-turn ->
+  // 3-turn is x2.5; 3-turn -> 5-turn is x6.25). The raid bosses one-shot
+  // current builds by design; they are long-term walls.
   { name: 'Ironjaw Ogre', level: 6, hp: 110, attack: 14, strength: 13, defense: 7, gold: 150, xp: 190, fame: 40, turns: 2 },
   { name: 'Thornback Mauler', level: 9, hp: 160, attack: 18, strength: 17, defense: 10, gold: 240, xp: 300, fame: 65, turns: 2 },
-  { name: 'Storm Herald Kael', level: 13, hp: 280, attack: 24, strength: 24, defense: 14, gold: 380, xp: 480, fame: 100, turns: 3 },
-  { name: 'Dread Knight Morvain', level: 16, hp: 400, attack: 28, strength: 29, defense: 17, gold: 600, xp: 750, fame: 160, turns: 3 },
-  { name: 'Ancient Wyrm Ssyth', level: 22, hp: 550, attack: 32, strength: 30, defense: 20, gold: 1500, xp: 1900, fame: 300, turns: 5 },
-  { name: 'Ragnok, the Pit God', level: 28, hp: 800, attack: 36, strength: 34, defense: 23, gold: 2400, xp: 3000, fame: 480, turns: 5 }
+  { name: 'Storm Herald Kael', level: 13, hp: 275, attack: 35, strength: 33, defense: 18, gold: 375, xp: 475, fame: 100, turns: 3 },
+  { name: 'Dread Knight Morvain', level: 16, hp: 400, attack: 45, strength: 43, defense: 25, gold: 600, xp: 750, fame: 163, turns: 3 },
+  { name: 'Ancient Wyrm Ssyth', level: 22, hp: 1719, attack: 219, strength: 206, defense: 113, gold: 2344, xp: 2969, fame: 625, turns: 5 },
+  { name: 'Ragnok, the Pit God', level: 28, hp: 2500, attack: 281, strength: 269, defense: 156, gold: 3750, xp: 4688, fame: 1019, turns: 5 }
 ];
 const SHOP = [
   { id: 'training-sword', name: 'Training Sword', slot: 'weapon', price: 30, bonus: { attack: 1 } },
@@ -152,7 +154,7 @@ function simulateFight(attacker, defender, defenderIsPlayer) {
   const log = [];
   log.push('⚔️ ' + attacker.name + ' (HP ' + aHp + ') vs ' + defender.name + ' (HP ' + dHp + ')');
   let round = 0;
-  while (aHp > 0 && dHp > 0 && round < 80) {
+  while (aHp > 0 && dHp > 0 && round < 200) {
     round++;
     // attacker strikes
     if (Math.random() * 20 + aS.attack > Math.random() * 20 + (dS.defense || 0)) {
