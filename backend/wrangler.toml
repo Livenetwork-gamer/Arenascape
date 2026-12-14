@@ -1,0 +1,13 @@
+# ArenaScape API — Cloudflare Worker config
+# 1) npx wrangler login
+# 2) npx wrangler d1 create arenascape-db   -> paste the returned database_id below
+# 3) npx wrangler d1 execute arenascape-db --remote --file=./schema.sql
+# 4) npx wrangler deploy
+name = "arenascape-api"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "arenascape-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

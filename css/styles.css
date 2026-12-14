@@ -1,0 +1,42 @@
+:root{--bg:#0f1115;--card:#1a1e27;--card2:#222735;--text:#eef1f6;--muted:#9aa4b2;--accent:#e8b34b;--accent2:#c0392b;--good:#2ecc71;--bad:#e74c3c;--border:#30384a}
+*{box-sizing:border-box}
+body{margin:0;font-family:Georgia,'Times New Roman',serif;background:radial-gradient(1200px 600px at 50% -10%,#2a2118,var(--bg));color:var(--text);min-height:100vh}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 20px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.brand{display:flex;gap:14px;align-items:center}.logo{font-size:40px}
+h1{margin:0;font-size:34px;letter-spacing:.5px;color:var(--accent)} h2{margin-top:0;color:var(--accent)} h3{color:#f3d27a}
+.tagline{margin:2px 0 0;color:var(--muted)}
+.conn{padding:6px 12px;border-radius:999px;font-size:13px;border:1px solid var(--border);background:var(--card)}
+.conn.local{color:#f3d27a}.conn.remote{color:var(--good)}.conn.error{color:var(--bad)}
+main{max-width:1020px;margin:0 auto;padding:18px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:18px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.hud{background:var(--card2);border:1px solid var(--border);border-radius:14px;padding:16px 20px;margin-bottom:18px}
+.hud-main{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:20px}
+.hud-stats{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:12px}
+.stat-grid div{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center}
+.pill{background:#3a2f16;color:#f3d27a;border-radius:999px;padding:2px 10px;font-size:13px}.pill.inn{background:#173a26;color:#8ff0b3}
+.muted{color:var(--muted)}.small{font-size:13px}.center{text-align:center}
+.hidden{display:none!important}
+.btn{background:#2c3446;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px 16px;cursor:pointer;font:inherit}
+.btn:hover{border-color:var(--accent)} .btn.primary{background:var(--accent2);border-color:#e06a5a;color:#fff;font-weight:bold}
+.btn.ghost{background:transparent}.btn.big{font-size:18px;padding:14px 22px}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.equipped{background:#173a26}
+form label{display:block;margin:10px 0} input,select{background:#11141b;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:9px 10px;font:inherit;max-width:100%}
+form input[type=text],form label input{width:100%}
+.row{display:flex;gap:10px;align-items:center}.row.wrap{flex-wrap:wrap}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tabs button{background:var(--card);color:var(--muted);border:1px solid var(--border);border-bottom:none;border-radius:10px 10px 0 0;padding:10px 16px;cursor:pointer;font:inherit}
+.tabs button.active{color:var(--accent);background:var(--card2);font-weight:bold}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.grid.three{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.opp,.item,.fighter{background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:14px}
+.fighter{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.fighter-list{display:flex;flex-direction:column;gap:10px;margin:12px 0}
+.log{background:#0b0d12;border:1px solid var(--border);border-radius:10px;padding:14px;white-space:pre-wrap;min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5}
+.small-log{min-height:56px}
+.pvp-hero{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;background:#241a12;border:1px solid #5a431d;border-radius:12px;padding:16px;margin-bottom:14px}
+table{width:100%;border-collapse:collapse} th,td{padding:8px;border-bottom:1px solid var(--border);text-align:left} th{color:var(--accent)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#11141b;border:1px solid var(--accent);color:var(--text);padding:12px 18px;border-radius:10px;z-index:50;max-width:90vw;text-align:center}
+footer{padding:20px}
+hr{border:none;border-top:1px solid var(--border);margin:20px 0}
+@media(max-width:640px){h1{font-size:26px}.hud-stats{gap:10px}}

@@ -1,0 +1,172 @@
+// ArenaScape API — Cloudflare Worker + D1
+// No secrets in this file. The D1 database is bound as `DB` in wrangler.toml.
+// Deploy: see README.md in the repo root ("Backend deploy" section).
+//
+// Endpoints:
+//   GET    /health
+//   GET    /fighters                         list all fighters
+//   POST   /fighters                         create a fighter
+//   GET    /fighters/:id                     get one fighter
+//   PUT    /fighters/:id                     replace/update a fighter
+//   POST   /fights                           record an arena fight + log entry
+//   GET    /leaderboard                      rank board (rating desc, fame desc)
+//   GET    /pvp/random-opponent?fighterId=   random matchmaking (query version)
+//   POST   /pvp/matchmake  { fighterId }     random matchmaking (POST version)
+//   POST   /pvp/result     { winnerId, loserId }  record a PvP result on BOTH fighters
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type'
+};
+
+function json(data, status) {
+  return new Response(JSON.stringify(data), {
+    status: status || 200,
+    headers: Object.assign({ 'Content-Type': 'application/json' }, CORS)
+  });
+}
+function rowToFighter(r) {
+  if (!r) return null;
+  return {
+    id: r.id, name: r.name, charClass: r.char_class, faction: r.faction,
+    description: r.description || '', level: r.level, xp: r.xp, gold: r.gold,
+    fame: r.fame, rating: r.rating, hp: r.hp, maxHp: r.max_hp,
+    attack: r.attack, strength: r.strength, defense: r.defense,
+    turns: r.turns, lastTurnAt: r.last_turn_at || 0,
+    inventory: JSON.parse(r.inventory || '[]'),
+    equipped: JSON.parse(r.equipped || '{}'),
+    clanName: r.clan_name, clanTag: r.clan_tag, atInn: Boolean(r.at_inn),
+    wins: r.wins, losses: r.losses, pvpWins: r.pvp_wins, pvpLosses: r.pvp_losses,
+    createdAt: r.created_at
+  };
+}
+async function getFighter(env, id) {
+  const r = await env.DB.prepare('SELECT * FROM fighters WHERE id = ?').bind(id).first();
+  return rowToFighter(r);
+}
+async function upsertFighter(env, f) {
+  await env.DB.prepare(
+    `INSERT INTO fighters (id,name,char_class,faction,description,level,xp,gold,fame,rating,hp,max_hp,attack,strength,defense,turns,last_turn_at,inventory,equipped,clan_name,clan_tag,at_inn,wins,losses,pvp_wins,pvp_losses)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET name=excluded.name,char_class=excluded.char_class,faction=excluded.faction,description=excluded.description,level=excluded.level,xp=excluded.xp,gold=excluded.gold,fame=excluded.fame,rating=excluded.rating,hp=excluded.hp,max_hp=excluded.max_hp,attack=excluded.attack,strength=excluded.strength,defense=excluded.defense,turns=excluded.turns,last_turn_at=excluded.last_turn_at,inventory=excluded.inventory,equipped=excluded.equipped,clan_name=excluded.clan_name,clan_tag=excluded.clan_tag,at_inn=excluded.at_inn,wins=excluded.wins,losses=excluded.losses,pvp_wins=excluded.pvp_wins,pvp_losses=excluded.pvp_losses`
+  ).bind(
+    f.id, f.name, f.charClass || 'knight', f.faction || 'ember', f.description || '',
+    f.level | 0, f.xp | 0, f.gold | 0, f.fame | 0, f.rating == null ? 1000 : f.rating | 0,
+    f.hp | 0, f.maxHp | 0, f.attack | 0, f.strength | 0, f.defense | 0,
+    f.turns == null ? 12 : f.turns | 0, f.lastTurnAt || 0,
+    JSON.stringify(f.inventory || []), JSON.stringify(f.equipped || {}),
+    f.clanName || null, f.clanTag || null, f.atInn ? 1 : 0,
+    f.wins | 0, f.losses | 0, f.pvpWins | 0, f.pvpLosses | 0
+  ).run();
+  return getFighter(env, f.id);
+}
+function eloCalc(a, b, aWon) {
+  const expected = 1 / (1 + Math.pow(10, (b - a) / 400));
+  return Math.round(a + 32 * ((aWon ? 1 : 0) - expected));
+}
+// Random matchmaking: eligible = not the requester, not resting at the Inn,
+// HP > 0. Prefer fighters near the requester's level/rating: sort by
+// closeness, take the nearer half, then pick randomly inside that pool so
+// matches feel fair but are not deterministic.
+async function pickRandomOpponent(env, me) {
+  const { results } = await env.DB.prepare(
+    'SELECT * FROM fighters WHERE id != ? AND at_inn = 0 AND hp > 0'
+  ).bind(me.id).all();
+  const pool = (results || []).map(rowToFighter);
+  if (!pool.length) return null;
+  pool.sort((a, b) =>
+    (Math.abs(a.level - me.level) + Math.abs(a.rating - me.rating) / 100) -
+    (Math.abs(b.level - me.level) + Math.abs(b.rating - me.rating) / 100));
+  const near = pool.slice(0, Math.max(1, Math.ceil(pool.length / 2)));
+  return near[Math.floor(Math.random() * near.length)];
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/$/, '') || '/';
+    try {
+      if (path === '/health') return json({ ok: true, game: 'ArenaScape' });
+
+      if (path === '/fighters' && request.method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM fighters ORDER BY rating DESC, fame DESC').all();
+        return json((results || []).map(rowToFighter));
+      }
+      if (path === '/fighters' && request.method === 'POST') {
+        const body = await request.json();
+        if (!body.name) return json({ error: 'name is required' }, 400);
+        if (!body.id) body.id = 'f_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        if (body.rating == null) body.rating = 1000;
+        return json(await upsertFighter(env, body), 201);
+      }
+      const m = path.match(/^\/fighters\/(.+)$/);
+      if (m && request.method === 'GET') {
+        const f = await getFighter(env, decodeURIComponent(m[1]));
+        return f ? json(f) : json({ error: 'fighter not found' }, 404);
+      }
+      if (m && request.method === 'PUT') {
+        const body = await request.json();
+        body.id = decodeURIComponent(m[1]);
+        return json(await upsertFighter(env, body));
+      }
+
+      if (path === '/fights' && request.method === 'POST') {
+        const b = await request.json();
+        if (!b.fighterId) return json({ error: 'fighterId is required' }, 400);
+        await env.DB.prepare('INSERT INTO fights (fighter_id,type,opponent,won,text) VALUES (?,?,?,?,?)')
+          .bind(b.fighterId, b.type || 'arena', b.opponent || '', b.won ? 1 : 0, b.text || '').run();
+        return json({ ok: true }, 201);
+      }
+
+      if (path === '/leaderboard' && request.method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM fighters ORDER BY rating DESC, fame DESC').all();
+        return json((results || []).map(rowToFighter).map((f, i) => Object.assign({ rank: i + 1 }, f)));
+      }
+
+      if (path === '/pvp/random-opponent' && request.method === 'GET') {
+        const fighterId = url.searchParams.get('fighterId');
+        if (!fighterId) return json({ error: 'fighterId query param is required' }, 400);
+        const me = await getFighter(env, fighterId);
+        if (!me) return json({ error: 'fighter not found' }, 404);
+        const opp = await pickRandomOpponent(env, me);
+        return opp ? json({ fighter: opp }) : json({ fighter: null, message: 'No eligible opponent: everyone else is resting at the Inn, knocked out, or you are the only fighter.' });
+      }
+      if (path === '/pvp/matchmake' && request.method === 'POST') {
+        const b = await request.json();
+        if (!b.fighterId) return json({ error: 'fighterId is required' }, 400);
+        const me = await getFighter(env, b.fighterId);
+        if (!me) return json({ error: 'fighter not found' }, 404);
+        const opp = await pickRandomOpponent(env, me);
+        return opp ? json({ fighter: opp }) : json({ fighter: null, message: 'No eligible opponent available.' });
+      }
+
+      if (path === '/pvp/result' && request.method === 'POST') {
+        const b = await request.json();
+        if (!b.winnerId || !b.loserId || b.winnerId === b.loserId) return json({ error: 'winnerId and loserId (different fighters) are required' }, 400);
+        const winner = await getFighter(env, b.winnerId);
+        const loser = await getFighter(env, b.loserId);
+        if (!winner || !loser) return json({ error: 'fighter not found' }, 404);
+        // Server is authoritative: apply the result to BOTH fighters.
+        const wRating = eloCalc(winner.rating, loser.rating, true);
+        const lRating = eloCalc(loser.rating, winner.rating, false);
+        winner.pvpWins += 1; winner.fame += 6; winner.gold += 25; winner.rating = wRating;
+        loser.pvpLosses += 1; loser.gold = Math.max(0, loser.gold - 10); loser.rating = lRating;
+        if (b.winnerHp != null) winner.hp = b.winnerHp | 0;
+        if (b.loserHp != null) loser.hp = b.loserHp | 0;
+        await upsertFighter(env, winner);
+        await upsertFighter(env, loser);
+        await env.DB.prepare('INSERT INTO fights (fighter_id,type,opponent,won,text) VALUES (?,?,?,?,?)')
+          .bind(winner.id, 'pvp', loser.name, 1, 'PvP win vs ' + loser.name).run();
+        await env.DB.prepare('INSERT INTO fights (fighter_id,type,opponent,won,text) VALUES (?,?,?,?,?)')
+          .bind(loser.id, 'pvp', winner.name, 0, 'PvP loss vs ' + winner.name).run();
+        return json({ winner: await getFighter(env, winner.id), loser: await getFighter(env, loser.id) });
+      }
+
+      return json({ error: 'not found', path }, 404);
+    } catch (e) {
+      return json({ error: String(e && e.message || e) }, 500);
+    }
+  }
+};

@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ArenaScape — Arena RPG</title>
+<meta name="description" content="ArenaScape: a browser arena RPG. Create a fighter, train, equip gear, fight in the arena and duel real players in PvP.">
+<link rel="stylesheet" href="css/styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚔️</text></svg>">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">⚔️</div>
+    <div>
+      <h1>ArenaScape</h1>
+      <p class="tagline">Train. Equip. Fight. Become famous.</p>
+    </div>
+  </div>
+  <div id="connectionStatus" class="conn local" title="Saving mode">● Local save (this browser)</div>
+</header>
+
+<main>
+  <!-- HUD -->
+  <section id="hud" class="hud hidden">
+    <div class="hud-main">
+      <strong id="hudName">—</strong>
+      <span id="hudClassFaction" class="muted"></span>
+      <span id="hudClan" class="pill hidden"></span>
+      <span id="hudInn" class="pill inn hidden">🛡️ Resting at Red Dragon Inn</span>
+    </div>
+    <div class="hud-stats">
+      <span>⭐ Lvl <b id="hudLevel">1</b></span>
+      <span>❤️ HP <b id="hudHp">10/10</b></span>
+      <span>🪙 <b id="hudGold">0</b> gold</span>
+      <span>🏆 <b id="hudFame">0</b> fame</span>
+      <span>⚡ <b id="hudTurns">12</b> turns</span>
+      <span>🎖️ Rating <b id="hudRating">1000</b></span>
+      <span>XP <b id="hudXp">0</b></span>
+    </div>
+    <div class="stat-grid" id="hudStats"></div>
+    <div class="hud-actions">
+      <button id="btnSwitch" class="btn ghost">Switch Fighter</button>
+      <button id="btnExportOne" class="btn ghost">Export Save</button>
+    </div>
+  </section>
+
+  <!-- Lobby / Create -->
+  <section id="lobby" class="card">
+    <h2>Lobby — Your Fighters</h2>
+    <p class="muted">Pick a saved fighter to play, import a save file, or create a new one. In local mode fighters live in this browser. When a backend API is configured (see README), fighters are loaded from the shared server instead.</p>
+    <div id="fighterList" class="fighter-list"></div>
+    <div class="row wrap">
+      <label class="btn ghost file-btn">Import Save (JSON)
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+      </label>
+      <button id="btnRefreshRemote" class="btn ghost hidden">↻ Refresh from Server</button>
+    </div>
+    <hr>
+    <h3>Create a Fighter</h3>
+    <form id="createForm">
+      <label>Name <input required maxlength="24" name="name" placeholder="e.g. Kaida"></label>
+      <label>Class
+        <select name="charClass" id="classSelect"></select>
+      </label>
+      <label>Faction
+        <select name="faction" id="factionSelect"></select>
+      </label>
+      <label>Description <input maxlength="120" name="description" placeholder="A short story for your fighter"></label>
+      <p id="classBlurb" class="muted small"></p>
+      <button class="btn primary" type="submit">Create &amp; Play</button>
+    </form>
+  </section>
+
+  <!-- Game -->
+  <section id="game" class="hidden">
+    <nav class="tabs" id="tabs">
+      <button data-tab="arena" class="active">Arena</button>
+      <button data-tab="training">Training</button>
+      <button data-tab="shop">Shop</button>
+      <button data-tab="inn">Red Dragon Inn</button>
+      <button data-tab="clan">Clan</button>
+      <button data-tab="pvp">PvP</button>
+      <button data-tab="hall">Hall of Fame</button>
+      <button data-tab="history">History</button>
+    </nav>
+
+    <div class="tabpane" data-pane="arena">
+      <div class="card">
+        <h2>Arena — 8 Opponents</h2>
+        <p class="muted">Each bout costs 1 turn. Win gold, XP and fame. Round-by-round log appears below the bout.</p>
+        <div id="opponentList" class="grid"></div>
+        <h3>Combat Log</h3>
+        <div id="combatLog" class="log">No bout yet.</div>
+      </div>
+    </div>
+
+    <div class="tabpane hidden" data-pane="training">
+      <div class="card">
+        <h2>Training Grounds</h2>
+        <p class="muted">Each session costs 1 turn and raises one skill. Higher skills hit harder, hit more often, and reduce damage taken.</p>
+        <div class="grid three">
+          <button class="btn train" data-stat="attack">Train Attack<br><small>Accuracy — land more hits</small></button>
+          <button class="btn train" data-stat="strength">Train Strength<br><small>Damage — hit harder</small></button>
+          <button class="btn train" data-stat="defense">Train Defense<br><small>Protection — take less damage</small></button>
+        </div>
+        <div id="trainLog" class="log small-log">Choose a skill to train.</div>
+      </div>
+    </div>
+
+    <div class="tabpane hidden" data-pane="shop">
+      <div class="card">
+        <h2>Equipment Shop — 12 Items</h2>
+        <p class="muted">Buy gear, then equip it. Equipped bonuses apply in arena and PvP.</p>
+        <div id="shopList" class="grid"></div>
+        <h3>Your Inventory</h3>
+        <div id="inventoryList" class="fighter-list"></div>
+      </div>
+    </div>
+
+    <div class="tabpane hidden" data-pane="inn">
+      <div class="card">
+        <h2>🍺 Red Dragon Inn</h2>
+        <p>Resting here fully heals you and restores your turns. While you are checked in, other players <strong>cannot duel you</strong> in PvP — just like the original game.</p>
+        <div class="row">
+          <button id="btnInnRest" class="btn primary">Rest at the Inn (heal + safety)</button>
+          <button id="btnInnLeave" class="btn">Check Out &amp; Return to the Arena</button>
+        </div>
+        <p id="innStatus" class="muted"></p>
+      </div>
+    </div>
+
+    <div class="tabpane hidden" data-pane="clan">
+      <div class="card">
+        <h2>Clan</h2>
+        <div id="clanInfo"></div>
+        <form id="clanForm">
+          <label>Clan name <input required maxlength="30" name="clanName" placeholder="e.g. Ember Wolves"></label>
+          <label>Tag <input required maxlength="5" name="clanTag" placeholder="e.g. EMBER"></label>
+          <button class="btn primary" type="submit">Found Clan — 200 gold</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="tabpane hidden" data-pane="pvp">
+      <div class="card">
+        <h2>⚔️ PvP — Multiplayer</h2>
+        <p class="muted">Duel other player fighters for fame, gold and rating. Fighters resting at the Red Dragon Inn are protected and cannot be challenged.</p>
+        <div class="pvp-hero">
+          <div>
+            <h3>Fight a Random Player</h3>
+            <p class="muted small">Matchmaking picks a random eligible fighter — not you, not resting at the Inn, preferably near your level / rating. With a backend connected this draws from the shared database of real players; in local mode it picks a random locally-saved profile.</p>
+          </div>
+          <button id="btnRandomPvp" class="btn primary big">🎲 Fight a Random Player (2 turns)</button>
+        </div>
+        <div id="pvpLog" class="log small-log">No PvP duel yet.</div>
+        <h3>Challenge a Rival</h3>
+        <div id="rivalList" class="fighter-list"></div>
+        <h3>🏆 Multiplayer Rank Board</h3>
+        <p class="muted small">Ranked by rating (Elo-style, everyone starts at 1000), then fame. In remote mode this is the shared server leaderboard; in local mode it ranks the profiles saved in this browser plus imported saves.</p>
+        <div id="rankBoard"></div>
+        <hr>
+        <h3>Add / Share Fighters</h3>
+        <p class="muted small">Friends can add their own fighter on this device below, or send you their save file to import in the Lobby.</p>
+        <form id="addRivalForm" class="row wrap">
+          <input required maxlength="24" name="name" placeholder="Rival name">
+          <select name="charClass" id="rivalClassSelect"></select>
+          <select name="faction" id="rivalFactionSelect"></select>
+          <button class="btn" type="submit">Add Fighter Profile</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="tabpane hidden" data-pane="hall">
+      <div class="card">
+        <h2>🏆 Hall of Fame</h2>
+        <div id="hallList"></div>
+      </div>
+    </div>
+
+    <div class="tabpane hidden" data-pane="history">
+      <div class="card">
+        <h2>Bout History</h2>
+        <div id="historyList" class="fighter-list"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="muted small center">
+  ArenaScape — a fan recreation of the classic Tip.It arena RPG. Static frontend for GitHub Pages; optional Cloudflare Worker + D1 backend for shared multiplayer (see README.md).
+</footer>
+
+<div id="toast" class="toast hidden"></div>
+<script src="js/game.js"></script>
+</body>
+</html>
