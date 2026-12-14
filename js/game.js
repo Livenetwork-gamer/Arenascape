@@ -34,7 +34,16 @@ const OPPONENTS = [
   { name: 'The Pale Duelist', level: 5, hp: 40, attack: 9, strength: 8, defense: 5, gold: 95, xp: 120, fame: 25 },
   { name: 'Og the Mountain', level: 6, hp: 55, attack: 10, strength: 11, defense: 6, gold: 130, xp: 160, fame: 35 },
   { name: 'Lady Vex', level: 8, hp: 68, attack: 13, strength: 12, defense: 8, gold: 180, xp: 220, fame: 50 },
-  { name: 'The Arena Champion', level: 10, hp: 90, attack: 16, strength: 15, defense: 10, gold: 300, xp: 350, fame: 90 }
+  { name: 'The Arena Champion', level: 10, hp: 90, attack: 16, strength: 15, defense: 10, gold: 300, xp: 350, fame: 90 },
+  // Multi-turn tiers (added Dec 14, 2026): each tier up multiplies HP and
+  // rewards ~2.5x; attack/strength/defense scale up too, tuned so the
+  // bosses stay beatable at endgame instead of one-shotting everyone.
+  { name: 'Ironjaw Ogre', level: 6, hp: 110, attack: 14, strength: 13, defense: 7, gold: 150, xp: 190, fame: 40, turns: 2 },
+  { name: 'Thornback Mauler', level: 9, hp: 160, attack: 18, strength: 17, defense: 10, gold: 240, xp: 300, fame: 65, turns: 2 },
+  { name: 'Storm Herald Kael', level: 13, hp: 280, attack: 24, strength: 24, defense: 14, gold: 380, xp: 480, fame: 100, turns: 3 },
+  { name: 'Dread Knight Morvain', level: 16, hp: 400, attack: 28, strength: 29, defense: 17, gold: 600, xp: 750, fame: 160, turns: 3 },
+  { name: 'Ancient Wyrm Ssyth', level: 22, hp: 550, attack: 32, strength: 30, defense: 20, gold: 1500, xp: 1900, fame: 300, turns: 5 },
+  { name: 'Ragnok, the Pit God', level: 28, hp: 800, attack: 36, strength: 34, defense: 23, gold: 2400, xp: 3000, fame: 480, turns: 5 }
 ];
 const SHOP = [
   { id: 'training-sword', name: 'Training Sword', slot: 'weapon', price: 30, bonus: { attack: 1 } },
@@ -143,7 +152,7 @@ function simulateFight(attacker, defender, defenderIsPlayer) {
   const log = [];
   log.push('⚔️ ' + attacker.name + ' (HP ' + aHp + ') vs ' + defender.name + ' (HP ' + dHp + ')');
   let round = 0;
-  while (aHp > 0 && dHp > 0 && round < 40) {
+  while (aHp > 0 && dHp > 0 && round < 80) {
     round++;
     // attacker strikes
     if (Math.random() * 20 + aS.attack > Math.random() * 20 + (dS.defense || 0)) {
@@ -300,8 +309,11 @@ function renderLobby() {
   document.querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', () => { state.activeId = b.getAttribute('data-play'); if (!remoteMode) saveLocal(); renderAll(); }));
 }
 function renderOpponents() {
-  $('opponentList').innerHTML = OPPONENTS.map((o, i) =>
-    '<div class="opp"><strong>' + esc(o.name) + '</strong><br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span><br><br><button class="btn primary" data-arena="' + i + '">Fight (1 turn)</button></div>').join('');
+  $('opponentList').innerHTML = OPPONENTS.map((o, i) => {
+    const t = o.turns || 1;
+    const tag = t >= 5 ? ' <span class="pill">☠️ RAID BOSS</span>' : t === 3 ? ' <span class="pill">💀 BOSS</span>' : t === 2 ? ' <span class="pill">⚔️ ELITE</span>' : '';
+    return '<div class="opp"><strong>' + esc(o.name) + '</strong>' + tag + '<br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span><br><br><button class="btn primary" data-arena="' + i + '">Fight (' + t + (t === 1 ? ' turn' : ' turns') + ')</button></div>';
+  }).join('');
   document.querySelectorAll('[data-arena]').forEach(b => b.addEventListener('click', () => arenaFight(Number(b.getAttribute('data-arena')))));
 }
 function renderShop(me) {
@@ -352,8 +364,8 @@ function renderHistory() {
 async function arenaFight(idx) {
   const me = active(); if (!me) return;
   if (me.hp <= 0) { toast('You are knocked out — rest at the Red Dragon Inn first.'); return; }
-  if (!spendTurns(me, 1)) { renderAll(); return; }
   const opp = OPPONENTS[idx];
+  if (!spendTurns(me, opp.turns || 1)) { renderAll(); return; }
   const r = simulateFight(me, opp, false);
   const log = r.log.slice();
   me.hp = r.attackerHpLeft;
