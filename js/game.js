@@ -10,7 +10,7 @@
    No secrets belong here — this file is public on GitHub Pages.
    ============================================================ */
 const CONFIG = {
-  API_BASE_URL: '' // <-- paste your Cloudflare Worker URL here after deploying backend/
+  API_BASE_URL: 'https://arenascape-api.livenetwork-gamer.workers.dev' // Cloudflare Worker backend (deployed Dec 14, 2026)
 };
 
 /* ---------------- Static game data ---------------- */

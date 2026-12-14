@@ -10,4 +10,4 @@ compatibility_date = "2024-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "arenascape-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "29718c4e-57b5-4ccd-a002-23c15cd66440"
