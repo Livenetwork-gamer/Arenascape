@@ -11,7 +11,7 @@ players can duel **random real players** in PvP.
   4 factions (Ember Court, Azure Covenant, Verdant Pact, Obsidian Order), description
 - **Training** — Strength / Attack / Defense, 1 turn per session
 - **Arena** — 8 escalating opponents, round-by-round combat logs, gold / XP / fame rewards, leveling
-- **Equipment shop** — 12 items across weapon / armor / amulet / boots slots, buy & equip
+- **Equipment shop** — 18 items across weapon / armor / amulet / boots slots, buy & equip — including 6 🌟 **Legendary** endgame items (1,600–5,000 gold)
 - **Turns** — 12 max, regenerating 1 every 5 minutes; resting at the Inn restores them
 - **Red Dragon Inn** — resting costs **10 gold**: full heal + turns restored, and while checked in you are **safe from PvP duels**
 - **Clans** — found a clan for 200 gold; your tag shows on the rank board

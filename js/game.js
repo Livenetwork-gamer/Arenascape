@@ -59,7 +59,15 @@ const SHOP = [
   { id: 'power-amulet', name: 'Amulet of Power', slot: 'amulet', price: 150, bonus: { strength: 3 } },
   { id: 'giants-belt', name: 'Giant’s Belt', slot: 'amulet', price: 200, bonus: { hp: 15 } },
   { id: 'swift-boots', name: 'Swift Boots', slot: 'boots', price: 120, bonus: { attack: 2, defense: 1 } },
-  { id: 'titans-grips', name: 'Titan’s Grips', slot: 'amulet', price: 420, bonus: { strength: 5, attack: 2 } }
+  { id: 'titans-grips', name: 'Titan’s Grips', slot: 'amulet', price: 420, bonus: { strength: 5, attack: 2 } },
+  // Legendary tier (added Dec 14, 2026) — endgame gear priced for boss
+  // hunters; far beyond the normal shop's stats.
+  { id: 'heralds-striders', name: 'Herald’s Striders', slot: 'boots', price: 1600, bonus: { attack: 9, defense: 7 }, legendary: true },
+  { id: 'stormherald-plate', name: 'Stormherald Plate', slot: 'armor', price: 2400, bonus: { defense: 15, hp: 30 }, legendary: true },
+  { id: 'wyrmfang-blade', name: 'Wyrmfang Blade', slot: 'weapon', price: 2500, bonus: { attack: 18, strength: 8 }, legendary: true },
+  { id: 'heart-of-the-wyrm', name: 'Heart of the Wyrm', slot: 'amulet', price: 3000, bonus: { strength: 16, hp: 50 }, legendary: true },
+  { id: 'aegis-of-the-pit-god', name: 'Aegis of the Pit God', slot: 'armor', price: 4800, bonus: { defense: 24, hp: 70 }, legendary: true },
+  { id: 'godslayer', name: 'Godslayer', slot: 'weapon', price: 5000, bonus: { attack: 28, strength: 16 }, legendary: true }
 ];
 const LEGENDS = [
   { name: 'Silverion the Founder', level: 20, fame: 5000, rating: 2100 },
@@ -322,14 +330,14 @@ function renderShop(me) {
   $('shopList').innerHTML = SHOP.map(item => {
     const owned = (me.inventory || []).includes(item.id);
     const bonus = Object.entries(item.bonus).map(([k, v]) => '+' + v + ' ' + k.toUpperCase()).join(', ');
-    return '<div class="item"><strong>' + esc(item.name) + '</strong> <span class="muted small">(' + item.slot + ')</span><br><span class="muted small">' + bonus + ' · ' + item.price + 'g</span><br><br>' +
+    return '<div class="item' + (item.legendary ? ' legendary' : '') + '"><strong>' + esc(item.name) + '</strong> <span class="muted small">(' + item.slot + ')</span>' + (item.legendary ? ' <span class="pill legendary">🌟 LEGENDARY</span>' : '') + '<br><span class="muted small">' + bonus + ' · ' + item.price + 'g</span><br><br>' +
       (owned ? '<span class="pill">Owned</span>' : '<button class="btn" data-buy="' + item.id + '"' + (me.gold < item.price ? ' disabled' : '') + '>Buy — ' + item.price + 'g</button>') + '</div>';
   }).join('');
   document.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => buyItem(b.getAttribute('data-buy'))));
   const inv = (me.inventory || []).map(id => SHOP.find(i => i.id === id)).filter(Boolean);
   $('inventoryList').innerHTML = inv.length ? inv.map(item => {
     const eq = me.equipped && me.equipped[item.slot] === item.id;
-    return '<div class="fighter"><div><strong>' + esc(item.name) + '</strong> <span class="muted small">(' + item.slot + ')</span></div><button class="btn' + (eq ? ' equipped' : '') + '" data-equip="' + item.id + '">' + (eq ? 'EQUIPPED' : 'Equip') + '</button></div>';
+    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + '</strong> <span class="muted small">(' + item.slot + ')</span></div><button class="btn' + (eq ? ' equipped' : '') + '" data-equip="' + item.id + '">' + (eq ? 'EQUIPPED' : 'Equip') + '</button></div>';
   }).join('') : '<p class="muted">Nothing yet — buy something above.</p>';
   document.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () => equipItem(b.getAttribute('data-equip'))));
 }
