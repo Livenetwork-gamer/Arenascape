@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '1.5.0';
+const GAME_VERSION = '1.6.0';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -117,7 +117,7 @@ function makeFighter(name, charClass, faction, description, pin) {
     attack: 5 + (b.attack || 0), strength: 5 + (b.strength || 0), defense: 5 + (b.defense || 0),
     turns: MAX_TURNS, lastTurnAt: Date.now(),
     inventory: [], equipped: {},
-    clanName: null, clanTag: null, atInn: true, pinHash: pin ? pinHash(pin) : null,
+    clanName: null, clanTag: null, atInn: true, pinHash: pin ? pinHash(pin) : null, fatigue: {},
     turnCapBonus: 0, enchants: {}, potions: { draught: 0, tonic: 0, charm: 0 },
     buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 }, prestige: 0, gildedUntil: 0,
     wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
@@ -138,7 +138,16 @@ function normalizeFighter(f) {
   if (f.prestige == null) f.prestige = 0;
   if (f.gildedUntil == null) f.gildedUntil = 0;
   if (f.pinHash === undefined) f.pinHash = null;
+  if (!f.fatigue) f.fatigue = {};
   return f;
+}
+const FATIGUE_RESET_MS = 4 * 60 * 60 * 1000; // 4 hours
+function fatigueMult(count) { return count >= 10 ? 0.25 : count >= 6 ? 0.5 : count >= 3 ? 0.75 : 1; }
+function fatigueInfo(f, opp) {
+  if (!f || !f.fatigue) return { mult: 1, count: 0 };
+  const fe = f.fatigue[opp.name];
+  if (!fe || (Date.now() - (fe.last || 0)) > FATIGUE_RESET_MS) return { mult: 1, count: 0 };
+  return { mult: fatigueMult(fe.count), count: fe.count };
 }
 function maxTurnsFor(f) { return MAX_TURNS + (f.turnCapBonus || 0); }
 function prestigeMult(f) { return 1 + 0.1 * (f.prestige || 0); }
@@ -405,7 +414,9 @@ function renderOpponents() {
       if (me.hp <= 0) odds = '<br><span class="odds-bad">You are knocked out — heal at the Inn before fighting.</span>';
       else { const c = winChance(me, o); const band = c >= 75 ? ['odds-good', '🟢 Favoured'] : c >= 45 ? ['odds-even', '🟡 Even'] : c >= 20 ? ['odds-risky', '🟠 Risky'] : ['odds-bad', '🔴 Deadly']; odds = '<br><span class="' + band[0] + '">Your odds: ~' + c + '% — ' + band[1] + '</span>'; }
     }
-    return '<div class="opp"><strong>' + esc(o.name) + '</strong>' + tag + '<br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span>' + odds + '<br><br><button class="' + btnCls + '" data-arena="' + i + '"' + (me && me.atInn ? ' disabled title="Check out of the Inn to fight"' : '') + '>Fight (' + t + (t === 1 ? ' turn' : ' turns') + ')' + (t >= 3 ? ' ⚠️' : '') + '</button></div>';
+    const fi = me ? fatigueInfo(me, o) : { mult: 1, count: 0 };
+    const farm = fi.mult < 1 ? '<br><span class="odds-risky">🌾 Farmed ' + fi.count + '× recently — your gold/XP at ' + Math.round(fi.mult * 100) + '% (resets after 4h away)</span>' : '';
+    return '<div class="opp"><strong>' + esc(o.name) + '</strong>' + tag + '<br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span>' + odds + farm + '<br><br><button class="' + btnCls + '" data-arena="' + i + '"' + (me && me.atInn ? ' disabled title="Check out of the Inn to fight"' : '') + '>Fight (' + t + (t === 1 ? ' turn' : ' turns') + ')' + (t >= 3 ? ' ⚠️' : '') + '</button></div>';
   }).join('');
   document.querySelectorAll('[data-arena]').forEach(b => b.addEventListener('click', () => arenaFight(Number(b.getAttribute('data-arena')))));
 }
@@ -543,8 +554,15 @@ async function arenaFight(idx) {
   if (r.won) {
     me.wins++;
     normalizeFighter(me);
-    let g = opp.gold, x = opp.xp;
+    // Diminishing returns (v1.6.0): repeated wins vs the same opponent taper
+    // gold & XP — 100% for wins 1-3, 75% for 4-6, 50% for 7-10, 25% after
+    // that. Fame is never tapered. An opponent's counter resets after 4
+    // hours without a win against them.
+    const fe = fatigueInfo(me, opp);
+    let g = Math.round(opp.gold * fe.mult), x = Math.round(opp.xp * fe.mult);
+    me.fatigue[opp.name] = { count: fe.count + 1, last: Date.now() };
     const notes = [];
+    if (fe.mult < 1) notes.push('🌾 Diminishing returns: ' + opp.name + ' is farmed out — gold & XP at ' + Math.round(fe.mult * 100) + '% (win #' + (fe.count + 1) + ' in the recent window; resets after 4h away).');
     if (me.buffs.goldDoubleNext) { g *= 2; me.buffs.goldDoubleNext = false; notes.push('✨ Golden Charm doubled the gold!'); }
     if (me.buffs.suiteFights > 0) { g = Math.round(g * 1.25); x = Math.round(x * 1.25); me.buffs.suiteFights--; notes.push('🛋️ Luxury Suite bonus: +25% gold & XP.'); }
     if (me.buffs.xpFights > 0) { x = Math.round(x * 1.5); me.buffs.xpFights--; notes.push('🧪 XP Tonic: +50% XP.'); }
