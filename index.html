@@ -44,6 +44,7 @@
       <button id="btnSwitch" class="btn ghost">Switch Fighter</button>
       <button id="btnExportOne" class="btn ghost">Export Save</button>
     </div>
+    <div id="hudBuffs" class="hud-buffs"></div>
   </section>
 
   <!-- Lobby / Create -->
@@ -81,6 +82,7 @@
       <button data-tab="shop">Shop</button>
       <button data-tab="inn">Red Dragon Inn</button>
       <button data-tab="clan">Clan</button>
+      <button data-tab="upgrades">Upgrades</button>
       <button data-tab="pvp">PvP</button>
       <button data-tab="hall">Hall of Fame</button>
       <button data-tab="history">History</button>
@@ -125,7 +127,19 @@
           <button id="btnInnRest" class="btn primary">Rest at the Inn — 10 gold (heal + safety)</button>
           <button id="btnInnLeave" class="btn">Check Out &amp; Return to the Arena</button>
         </div>
+        <div class="row">
+          <button id="btnSuite" class="btn">🛋️ Luxury Suite — 100 gold (rest + +25% gold/XP on next 3 wins)</button>
+        </div>
         <p id="innStatus" class="muted"></p>
+        <hr>
+        <h3>🎲 Inn Dice</h3>
+        <p class="muted small">Roll a die against the house. Beat their roll and you double your bet — ties go to the house.</p>
+        <div class="row wrap">
+          <button class="btn" data-bet="10">Bet 10g</button>
+          <button class="btn" data-bet="50">Bet 50g</button>
+          <button class="btn" data-bet="100">Bet 100g</button>
+        </div>
+        <div id="diceLog" class="log small-log">No rolls yet. Feeling lucky?</div>
       </div>
     </div>
 
@@ -138,6 +152,41 @@
           <label>Tag <input required maxlength="5" name="clanTag" placeholder="e.g. EMBER"></label>
           <button class="btn primary" type="submit">Found Clan — 200 gold</button>
         </form>
+      </div>
+    </div>
+
+    <div class="tabpane hidden" data-pane="upgrades">
+      <div class="card">
+        <h2>💰 Upgrades &amp; Gold Sinks</h2>
+        <h3>⚡ Turn Upgrades</h3>
+        <p id="upTurnsInfo" class="muted"></p>
+        <div class="row wrap">
+          <button id="btnTurnCap" class="btn primary">Buy +1 Max Turn</button>
+        </div>
+        <p id="upRefillInfo" class="muted small"></p>
+        <div class="row wrap">
+          <button id="btnRefillOne" class="btn">Buy 1 Turn — 40g</button>
+          <button id="btnRefillAll" class="btn">Refill All Turns</button>
+        </div>
+        <hr>
+        <h3>🧪 Consumables</h3>
+        <div class="fighter-list">
+          <div class="fighter"><div><strong>🧪 Healing Draught</strong> <span class="muted small">25g · you hold <span id="cnt-draught">0</span> · use anytime to fully heal, no Inn trip</span></div><div class="row wrap"><button class="btn" data-buy-consumable="draught">Buy — 25g</button><button class="btn primary" data-use-consumable="draught">Use</button></div></div>
+          <div class="fighter"><div><strong>⚗️ XP Tonic</strong> <span class="muted small">100g · you hold <span id="cnt-tonic">0</span> · +50% XP on your next 3 arena wins</span></div><div class="row wrap"><button class="btn" data-buy-consumable="tonic">Buy — 100g</button><button class="btn primary" data-use-consumable="tonic">Use</button></div></div>
+          <div class="fighter"><div><strong>✨ Golden Charm</strong> <span class="muted small">150g · you hold <span id="cnt-charm">0</span> · double gold on your next arena win</span></div><div class="row wrap"><button class="btn" data-buy-consumable="charm">Buy — 150g</button><button class="btn primary" data-use-consumable="charm">Use</button></div></div>
+        </div>
+        <hr>
+        <h3>🔮 Enchantments</h3>
+        <p class="muted small">Enchant a piece of gear: +1 to its main stat per level, up to +10. Cost rises 250g per level (250g, 500g, 750g…). Applies in the arena and PvP.</p>
+        <div id="enchantList" class="fighter-list"></div>
+        <hr>
+        <h3>👑 Prestige</h3>
+        <p id="prestigeInfo" class="muted"></p>
+        <button id="btnPrestige" class="btn primary">Prestige — Reset to Level 1</button>
+        <hr>
+        <h3>✨ Gilded Name</h3>
+        <p id="gildInfo" class="muted"></p>
+        <button id="btnGild" class="btn">Gild My Name — 500g / 7 days</button>
       </div>
     </div>
 

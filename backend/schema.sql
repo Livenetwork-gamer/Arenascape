@@ -29,8 +29,12 @@ CREATE TABLE IF NOT EXISTS fighters (
   losses      INTEGER NOT NULL DEFAULT 0,
   pvp_wins    INTEGER NOT NULL DEFAULT 0,
   pvp_losses  INTEGER NOT NULL DEFAULT 0,
+  extra       TEXT NOT NULL DEFAULT '{}',   -- JSON object: any extra fighter fields (turnCapBonus, enchants, potions, buffs, prestige, gildedUntil, ...) round-trip here
   created_at  TEXT DEFAULT (datetime('now'))
 );
+-- Migration for databases created before the `extra` column existed
+-- (run once; errors harmlessly with "duplicate column name" afterwards):
+--   ALTER TABLE fighters ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
 
 CREATE INDEX IF NOT EXISTS idx_fighters_rating ON fighters (rating DESC, fame DESC);
 CREATE INDEX IF NOT EXISTS idx_fighters_inn ON fighters (at_inn);

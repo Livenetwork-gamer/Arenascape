@@ -17,6 +17,9 @@ main{max-width:1020px;margin:0 auto;padding:18px}
 .stat-grid div{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center}
 .pill{background:#3a2f16;color:#f3d27a;border-radius:999px;padding:2px 10px;font-size:13px}.pill.inn{background:#173a26;color:#8ff0b3}
 .pill.legendary{background:#4a3510;color:#ffd970;font-weight:bold}
+.gilded{color:#ffd970;font-weight:bold;text-shadow:0 0 8px rgba(255,217,112,.45)}
+.hud-buffs{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.hud-buffs:empty{display:none}
 .item.legendary{border-color:var(--accent);background:linear-gradient(160deg,#2a2110,var(--card2));box-shadow:0 0 14px rgba(232,179,75,.25)}
 .muted{color:var(--muted)}.small{font-size:13px}.center{text-align:center}
 .hidden{display:none!important}

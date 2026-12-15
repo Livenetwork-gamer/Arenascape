@@ -26,9 +26,30 @@ function json(data, status) {
     headers: Object.assign({ 'Content-Type': 'application/json' }, CORS)
   });
 }
+// Fields with dedicated columns. Anything else on a fighter object
+// (turnCapBonus, enchants, potions, buffs, prestige, gildedUntil, and any
+// future additions) is stored as JSON in the `extra` column and merged
+// back on read, so the full fighter JSON round-trips.
+const KNOWN_KEYS = new Set([
+  'id', 'name', 'charClass', 'faction', 'description', 'level', 'xp', 'gold',
+  'fame', 'rating', 'hp', 'maxHp', 'attack', 'strength', 'defense', 'turns',
+  'lastTurnAt', 'inventory', 'equipped', 'clanName', 'clanTag', 'atInn',
+  'wins', 'losses', 'pvpWins', 'pvpLosses', 'createdAt'
+]);
+function extractExtras(f) {
+  const extra = {};
+  for (const k of Object.keys(f || {})) {
+    if (!KNOWN_KEYS.has(k)) extra[k] = f[k];
+  }
+  return extra;
+}
 function rowToFighter(r) {
   if (!r) return null;
-  return {
+  let extra = {};
+  try { extra = JSON.parse(r.extra || '{}') || {}; } catch (e) { extra = {}; }
+  if (typeof extra !== 'object' || Array.isArray(extra)) extra = {};
+  // Known columns are assigned after extras so they always win on collision.
+  return Object.assign({}, extra, {
     id: r.id, name: r.name, charClass: r.char_class, faction: r.faction,
     description: r.description || '', level: r.level, xp: r.xp, gold: r.gold,
     fame: r.fame, rating: r.rating, hp: r.hp, maxHp: r.max_hp,
@@ -39,7 +60,7 @@ function rowToFighter(r) {
     clanName: r.clan_name, clanTag: r.clan_tag, atInn: Boolean(r.at_inn),
     wins: r.wins, losses: r.losses, pvpWins: r.pvp_wins, pvpLosses: r.pvp_losses,
     createdAt: r.created_at
-  };
+  });
 }
 async function getFighter(env, id) {
   const r = await env.DB.prepare('SELECT * FROM fighters WHERE id = ?').bind(id).first();
@@ -47,9 +68,9 @@ async function getFighter(env, id) {
 }
 async function upsertFighter(env, f) {
   await env.DB.prepare(
-    `INSERT INTO fighters (id,name,char_class,faction,description,level,xp,gold,fame,rating,hp,max_hp,attack,strength,defense,turns,last_turn_at,inventory,equipped,clan_name,clan_tag,at_inn,wins,losses,pvp_wins,pvp_losses)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(id) DO UPDATE SET name=excluded.name,char_class=excluded.char_class,faction=excluded.faction,description=excluded.description,level=excluded.level,xp=excluded.xp,gold=excluded.gold,fame=excluded.fame,rating=excluded.rating,hp=excluded.hp,max_hp=excluded.max_hp,attack=excluded.attack,strength=excluded.strength,defense=excluded.defense,turns=excluded.turns,last_turn_at=excluded.last_turn_at,inventory=excluded.inventory,equipped=excluded.equipped,clan_name=excluded.clan_name,clan_tag=excluded.clan_tag,at_inn=excluded.at_inn,wins=excluded.wins,losses=excluded.losses,pvp_wins=excluded.pvp_wins,pvp_losses=excluded.pvp_losses`
+    `INSERT INTO fighters (id,name,char_class,faction,description,level,xp,gold,fame,rating,hp,max_hp,attack,strength,defense,turns,last_turn_at,inventory,equipped,clan_name,clan_tag,at_inn,wins,losses,pvp_wins,pvp_losses,extra)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET name=excluded.name,char_class=excluded.char_class,faction=excluded.faction,description=excluded.description,level=excluded.level,xp=excluded.xp,gold=excluded.gold,fame=excluded.fame,rating=excluded.rating,hp=excluded.hp,max_hp=excluded.max_hp,attack=excluded.attack,strength=excluded.strength,defense=excluded.defense,turns=excluded.turns,last_turn_at=excluded.last_turn_at,inventory=excluded.inventory,equipped=excluded.equipped,clan_name=excluded.clan_name,clan_tag=excluded.clan_tag,at_inn=excluded.at_inn,wins=excluded.wins,losses=excluded.losses,pvp_wins=excluded.pvp_wins,pvp_losses=excluded.pvp_losses,extra=excluded.extra`
   ).bind(
     f.id, f.name, f.charClass || 'knight', f.faction || 'ember', f.description || '',
     f.level | 0, f.xp | 0, f.gold | 0, f.fame | 0, f.rating == null ? 1000 : f.rating | 0,
@@ -57,7 +78,8 @@ async function upsertFighter(env, f) {
     f.turns == null ? 12 : f.turns | 0, f.lastTurnAt || 0,
     JSON.stringify(f.inventory || []), JSON.stringify(f.equipped || {}),
     f.clanName || null, f.clanTag || null, f.atInn ? 1 : 0,
-    f.wins | 0, f.losses | 0, f.pvpWins | 0, f.pvpLosses | 0
+    f.wins | 0, f.losses | 0, f.pvpWins | 0, f.pvpLosses | 0,
+    JSON.stringify(extractExtras(f))
   ).run();
   return getFighter(env, f.id);
 }

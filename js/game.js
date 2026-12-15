@@ -109,6 +109,8 @@ function makeFighter(name, charClass, faction, description) {
     turns: MAX_TURNS, lastTurnAt: Date.now(),
     inventory: [], equipped: {},
     clanName: null, clanTag: null, atInn: false,
+    turnCapBonus: 0, enchants: {}, potions: { draught: 0, tonic: 0, charm: 0 },
+    buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 }, prestige: 0, gildedUntil: 0,
     wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
     createdAt: new Date().toISOString()
   };
@@ -116,6 +118,28 @@ function makeFighter(name, charClass, faction, description) {
 function active() { return allFighters().find(f => f.id === state.activeId) || null; }
 function allFighters() { return remoteMode ? remoteFightersCache : state.fighters; }
 function localFighter(id) { return state.fighters.find(f => f.id === id); }
+
+/* ---------------- Gold sinks: shared helpers ---------------- */
+function normalizeFighter(f) {
+  if (!f) return f;
+  if (f.turnCapBonus == null) f.turnCapBonus = 0;
+  if (!f.enchants) f.enchants = {};
+  if (!f.potions) f.potions = { draught: 0, tonic: 0, charm: 0 };
+  if (!f.buffs) f.buffs = { xpFights: 0, goldDoubleNext: false, suiteFights: 0 };
+  if (f.prestige == null) f.prestige = 0;
+  if (f.gildedUntil == null) f.gildedUntil = 0;
+  return f;
+}
+function maxTurnsFor(f) { return MAX_TURNS + (f.turnCapBonus || 0); }
+function prestigeMult(f) { return 1 + 0.1 * (f.prestige || 0); }
+function turnCapCost(f) { return 500 * Math.pow(3, f.turnCapBonus || 0); }
+function primaryBonusKey(item) {
+  let best = null, bestVal = -1;
+  Object.entries(item.bonus || {}).forEach(([k, v]) => { if (v > bestVal) { bestVal = v; best = k; } });
+  return best;
+}
+function isGilded(f) { return (f.gildedUntil || 0) > Date.now(); }
+function gildedName(f) { return isGilded(f) ? '<span class="gilded">' + esc(f.name) + ' ✨</span>' : esc(f.name); }
 
 function effectiveStats(f) {
   const s = { attack: f.attack, strength: f.strength, defense: f.defense, maxHp: f.maxHp };
@@ -126,14 +150,24 @@ function effectiveStats(f) {
     if (item.bonus.strength) s.strength += item.bonus.strength;
     if (item.bonus.defense) s.defense += item.bonus.defense;
     if (item.bonus.hp) s.maxHp += item.bonus.hp;
+    const ench = (f.enchants && f.enchants[itemId]) || 0;
+    if (ench > 0) {
+      const pk = primaryBonusKey(item);
+      if (pk === 'attack') s.attack += ench;
+      else if (pk === 'strength') s.strength += ench;
+      else if (pk === 'defense') s.defense += ench;
+      else if (pk === 'hp') s.maxHp += ench;
+    }
   });
   return s;
 }
 function regenTurns(f) {
-  if (!f || f.turns >= MAX_TURNS) { if (f) f.lastTurnAt = Date.now(); return; }
+  if (!f) return;
+  const cap = maxTurnsFor(f);
+  if (f.turns >= cap) { f.lastTurnAt = Date.now(); return; }
   const elapsed = Date.now() - (f.lastTurnAt || Date.now());
   const gained = Math.floor(elapsed / TURN_REGEN_MS);
-  if (gained > 0) { f.turns = Math.min(MAX_TURNS, f.turns + gained); f.lastTurnAt = Date.now(); }
+  if (gained > 0) { f.turns = Math.min(cap, f.turns + gained); f.lastTurnAt = Date.now(); }
 }
 function spendTurns(f, n) {
   regenTurns(f);
@@ -292,7 +326,7 @@ function showInlineLog(anchor, text) {
 function renderAll() {
   const me = active();
   renderLobby();
-  if (me) { regenTurns(me); renderHud(me); renderOpponents(); renderShop(me); renderInn(me); renderClan(me); renderPvp(me); renderHall(); renderHistory(); }
+  if (me) { allFighters().forEach(normalizeFighter); regenTurns(me); renderHud(me); renderOpponents(); renderShop(me); renderInn(me); renderClan(me); renderUpgrades(me); renderPvp(me); renderHall(); renderHistory(); }
   $('lobby').classList.toggle('hidden', Boolean(me));
   $('game').classList.toggle('hidden', !me);
   $('hud').classList.toggle('hidden', !me);
@@ -308,9 +342,16 @@ function renderHud(f) {
   if (f.clanName) $('hudClan').textContent = '[' + f.clanTag + '] ' + f.clanName;
   $('hudInn').classList.toggle('hidden', !f.atInn);
   $('hudStats').innerHTML = '<div>⚔️ Attack<br><b>' + s.attack + '</b></div><div>💪 Strength<br><b>' + s.strength + '</b></div><div>🛡️ Defense<br><b>' + s.defense + '</b></div><div>Arena<br><b>' + f.wins + 'W / ' + f.losses + 'L</b></div><div>PvP<br><b>' + f.pvpWins + 'W / ' + f.pvpLosses + 'L</b></div>';
+  const pills = [];
+  if (f.prestige) pills.push('<span class="pill">👑 Prestige ' + f.prestige + ' (+' + Math.round(f.prestige * 10) + '% gold/XP)</span>');
+  if (f.buffs && f.buffs.xpFights > 0) pills.push('<span class="pill">🧪 XP tonic: +50% XP (' + f.buffs.xpFights + ' wins left)</span>');
+  if (f.buffs && f.buffs.goldDoubleNext) pills.push('<span class="pill">✨ Golden charm: 2× gold on next win</span>');
+  if (f.buffs && f.buffs.suiteFights > 0) pills.push('<span class="pill inn">🛋️ Suite bonus: +25% (' + f.buffs.suiteFights + ' wins left)</span>');
+  if (isGilded(f)) pills.push('<span class="pill legendary">✨ Gilded name</span>');
+  $('hudBuffs').innerHTML = pills.join('');
 }
 function fighterCard(f, showPlay) {
-  return '<div class="fighter"><div><strong>' + esc(f.name) + '</strong> <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span></div>' +
+  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong> <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span></div>' +
     (showPlay ? '<button class="btn primary" data-play="' + f.id + '">PLAY</button>' : '') + '</div>';
 }
 function renderLobby() {
@@ -346,8 +387,55 @@ function renderClan(me) {
   $('clanInfo').innerHTML = me.clanName ? '<p>You lead <strong>[' + esc(me.clanTag) + '] ' + esc(me.clanName) + '</strong>.</p>' : '<p class="muted">No clan yet. Found one for 200 gold and your tag shows on the rank board.</p>';
   $('clanForm').classList.toggle('hidden', Boolean(me.clanName));
 }
+
+/* ---------------- Gold sinks: Upgrades tab ---------------- */
+const CONSUMABLES = {
+  draught: { name: '🧪 Healing Draught', price: 25 },
+  tonic: { name: '⚗️ XP Tonic', price: 100 },
+  charm: { name: '✨ Golden Charm', price: 150 }
+};
+function renderUpgrades(me) {
+  normalizeFighter(me);
+  $('upTurnsInfo').textContent = 'Turns: ' + me.turns + ' / ' + maxTurnsFor(me) + ' max (base ' + MAX_TURNS + ' + ' + (me.turnCapBonus || 0) + ' bought). Regen: 1 per 5 minutes, up to your max.';
+  const capBtn = $('btnTurnCap');
+  if ((me.turnCapBonus || 0) >= 8) { capBtn.textContent = 'Buy +1 Max Turn — MAXED (+8)'; capBtn.disabled = true; }
+  else { capBtn.textContent = 'Buy +1 Max Turn — ' + turnCapCost(me) + ' gold'; capBtn.disabled = me.gold < turnCapCost(me); }
+  const missing = maxTurnsFor(me) - me.turns;
+  $('upRefillInfo').textContent = missing <= 0 ? 'You are at full turns.' : 'Refill: 40 gold per turn — ' + missing + ' missing (' + (missing * 40) + ' gold for all).';
+  $('btnRefillOne').disabled = me.gold < 40 || missing <= 0;
+  $('btnRefillAll').disabled = me.gold < 40 || missing <= 0;
+  Object.keys(CONSUMABLES).forEach(k => {
+    $('cnt-' + k).textContent = (me.potions && me.potions[k]) || 0;
+    document.querySelector('[data-buy-consumable="' + k + '"]').disabled = me.gold < CONSUMABLES[k].price;
+    document.querySelector('[data-use-consumable="' + k + '"]').disabled = !(me.potions && me.potions[k] > 0);
+  });
+  const inv = (me.inventory || []).map(id => SHOP.find(i => i.id === id)).filter(Boolean);
+  $('enchantList').innerHTML = inv.length ? inv.map(item => {
+    const lvl = (me.enchants && me.enchants[item.id]) || 0;
+    const pk = primaryBonusKey(item);
+    const cost = 250 * (lvl + 1);
+    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + (lvl ? ' +' + lvl : '') + '</strong> <span class="muted small">each level adds +1 ' + String(pk).toUpperCase() + (lvl >= 10 ? ' · MAXED' : ' · next level ' + cost + 'g') + '</span></div>' +
+      (lvl >= 10 ? '<span class="pill">MAX +10</span>' : '<button class="btn" data-enchant="' + item.id + '"' + (me.gold < cost ? ' disabled' : '') + '>Enchant — ' + cost + 'g</button>') + '</div>';
+  }).join('') : '<p class="muted">No gear yet — buy something in the Shop first.</p>';
+  document.querySelectorAll('[data-enchant]').forEach(b => b.addEventListener('click', () => enchantItem(b.getAttribute('data-enchant'))));
+  $('prestigeInfo').innerHTML = 'Prestige level: <strong>' + (me.prestige || 0) + '</strong> (+' + Math.round((me.prestige || 0) * 10) + '% gold &amp; XP on arena wins and training). ' + (me.level >= 10 ? 'You can prestige now: reset to level 1 with base stats, but keep your gold, gear, enchants, clan and fame — and gain a permanent +10% gold/XP, stacking every prestige.' : 'Reach level 10 to prestige: reset to level 1, keep gold/gear/clan/fame, gain a permanent +10% gold &amp; XP (stacks).');
+  $('btnPrestige').disabled = me.level < 10;
+  $('gildInfo').textContent = isGilded(me) ? 'Your name is gilded until ' + new Date(me.gildedUntil).toLocaleString() + '.' : 'Gild your name on the rank board, lobby and rival list for 7 days.';
+  $('btnGild').disabled = me.gold < 500 || isGilded(me);
+}
+async function enchantItem(id) {
+  const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
+  normalizeFighter(me);
+  const lvl = me.enchants[id] || 0;
+  if (lvl >= 10) { toast(item.name + ' is fully enchanted (+10).'); return; }
+  const cost = 250 * (lvl + 1);
+  if (me.gold < cost) { toast('Not enough gold to enchant.'); return; }
+  me.gold -= cost; me.enchants[id] = lvl + 1;
+  toast(item.name + ' enchanted to +' + (lvl + 1) + '!');
+  await persistFighter(me); renderAll();
+}
 function rankedBoard() {
-  const players = allFighters().map(f => ({ name: f.name, level: f.level, fame: f.fame, rating: f.rating, charClass: classById(f.charClass).name, clanTag: f.clanTag, pvpWins: f.pvpWins, pvpLosses: f.pvpLosses, player: true }));
+  const players = allFighters().map(f => ({ name: f.name, level: f.level, fame: f.fame, rating: f.rating, charClass: classById(f.charClass).name, clanTag: f.clanTag, pvpWins: f.pvpWins, pvpLosses: f.pvpLosses, player: true, gilded: isGilded(f) }));
   return players.sort((a, b) => b.rating - a.rating || b.fame - a.fame);
 }
 function boardTable(rows, includeLegends) {
@@ -355,12 +443,12 @@ function boardTable(rows, includeLegends) {
   if (includeLegends) all = all.concat(LEGENDS.map(l => ({ name: l.name, level: l.level, fame: l.fame, rating: l.rating, charClass: 'Legend', clanTag: null, pvpWins: '-', pvpLosses: '-', player: false }))).sort((a, b) => b.rating - a.rating || b.fame - a.fame);
   if (!all.length) return '<p class="muted">No fighters on the board yet.</p>';
   return '<table><tr><th>#</th><th>Fighter</th><th>Lvl</th><th>Class</th><th>Clan</th><th>Rating</th><th>Fame</th><th>PvP</th></tr>' +
-    all.map((r, i) => '<tr><td>' + (i + 1) + (i === 0 ? ' 👑' : '') + '</td><td>' + esc(r.name) + (r.player ? '' : ' <span class="muted">(legend)</span>') + '</td><td>' + r.level + '</td><td>' + esc(r.charClass) + '</td><td>' + (r.clanTag ? '[' + esc(r.clanTag) + ']' : '—') + '</td><td>' + r.rating + '</td><td>' + r.fame + '</td><td>' + r.pvpWins + 'W/' + r.pvpLosses + 'L</td></tr>').join('') + '</table>';
+    all.map((r, i) => '<tr><td>' + (i + 1) + (i === 0 ? ' 👑' : '') + '</td><td>' + (r.gilded ? '<span class="gilded">' + esc(r.name) + ' ✨</span>' : esc(r.name)) + (r.player ? '' : ' <span class="muted">(legend)</span>') + '</td><td>' + r.level + '</td><td>' + esc(r.charClass) + '</td><td>' + (r.clanTag ? '[' + esc(r.clanTag) + ']' : '—') + '</td><td>' + r.rating + '</td><td>' + r.fame + '</td><td>' + r.pvpWins + 'W/' + r.pvpLosses + 'L</td></tr>').join('') + '</table>';
 }
 function renderPvp(me) {
   const rivals = allFighters().filter(f => f.id !== me.id);
   $('rivalList').innerHTML = rivals.length ? rivals.map(f =>
-    '<div class="fighter"><div><strong>' + esc(f.name) + '</strong> <span class="muted small">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · 🎖️ ' + f.rating + ' · 🏆 ' + f.fame + (f.atInn ? ' · 🛡️ at Inn (protected)' : '') + '</span></div>' +
+    '<div class="fighter"><div><strong>' + gildedName(f) + '</strong> <span class="muted small">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · 🎖️ ' + f.rating + ' · 🏆 ' + f.fame + (f.atInn ? ' · 🛡️ at Inn (protected)' : '') + '</span></div>' +
     '<button class="btn" data-duel="' + f.id + '"' + (f.atInn ? ' disabled' : '') + '>Duel (2 turns)</button></div>').join('') : '<p class="muted">No rivals yet — add a profile below, import a friend’s save, or (in remote mode) wait for other players to join.</p>';
   document.querySelectorAll('[data-duel]').forEach(b => b.addEventListener('click', () => pvpDuel(b.getAttribute('data-duel'))));
   $('rankBoard').innerHTML = boardTable(rankedBoard(), false);
@@ -380,9 +468,19 @@ async function arenaFight(idx) {
   const log = r.log.slice();
   me.hp = r.attackerHpLeft;
   if (r.won) {
-    me.wins++; me.gold += opp.gold; me.fame += opp.fame;
-    log.push('🏆 Victory! +' + opp.gold + ' gold, +' + opp.fame + ' fame, +' + opp.xp + ' XP.');
-    gainXp(me, opp.xp, log);
+    me.wins++;
+    normalizeFighter(me);
+    let g = opp.gold, x = opp.xp;
+    const notes = [];
+    if (me.buffs.goldDoubleNext) { g *= 2; me.buffs.goldDoubleNext = false; notes.push('✨ Golden Charm doubled the gold!'); }
+    if (me.buffs.suiteFights > 0) { g = Math.round(g * 1.25); x = Math.round(x * 1.25); me.buffs.suiteFights--; notes.push('🛋️ Luxury Suite bonus: +25% gold & XP.'); }
+    if (me.buffs.xpFights > 0) { x = Math.round(x * 1.5); me.buffs.xpFights--; notes.push('🧪 XP Tonic: +50% XP.'); }
+    const pm = prestigeMult(me);
+    if (pm > 1) { g = Math.round(g * pm); x = Math.round(x * pm); notes.push('👑 Prestige bonus applied (+' + Math.round(me.prestige * 10) + '%).'); }
+    me.gold += g; me.fame += opp.fame;
+    log.push('🏆 Victory! +' + g + ' gold, +' + opp.fame + ' fame, +' + x + ' XP.');
+    notes.forEach(n => log.push(n));
+    gainXp(me, x, log);
   } else { me.losses++; log.push('💀 Defeat. Heal at the Red Dragon Inn and try a weaker opponent.'); }
   await recordFight(me, { type: 'arena', opponent: opp.name, won: r.won, text: (r.won ? 'Beat ' : 'Lost to ') + opp.name + ' in ' + r.rounds + ' rounds', when: new Date().toLocaleString() });
   if (!remoteMode) { /* recordFight already saved */ }
@@ -456,7 +554,7 @@ document.querySelectorAll('[data-stat]').forEach(b => b.addEventListener('click'
   if (!spendTurns(me, 1)) { renderAll(); return; }
   const stat = b.getAttribute('data-stat'); me[stat] += 1;
   const log = ['You train ' + stat.toUpperCase() + ' → ' + me[stat] + '.'];
-  gainXp(me, 15, log);
+  gainXp(me, Math.round(15 * prestigeMult(me)), log);
   $('trainLog').textContent = log.join('\n');
   await persistFighter(me); renderAll(); $('trainLog').textContent = log.join('\n');
   try { $('trainLog').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
@@ -483,13 +581,107 @@ $('btnInnRest').addEventListener('click', async () => {
   if (me.atInn) { toast('You are already resting at the Red Dragon Inn.'); return; }
   if (me.gold < 10) { toast('Resting at the Inn costs 10 gold — you only have ' + me.gold + '. Win a bout in the Arena to earn more.'); return; }
   me.gold -= 10;
-  me.atInn = true; me.hp = effectiveStats(me).maxHp; me.turns = MAX_TURNS; me.lastTurnAt = Date.now();
+  me.atInn = true; me.hp = effectiveStats(me).maxHp; me.turns = maxTurnsFor(me); me.lastTurnAt = Date.now();
   toast('You rest at the Red Dragon Inn (-10 gold): fully healed, turns restored, safe from duels.');
   await persistFighter(me); renderAll();
 });
 $('btnInnLeave').addEventListener('click', async () => {
   const me = active(); if (!me) return; me.atInn = false;
   toast('You check out of the Inn and return to the arena.');
+  await persistFighter(me); renderAll();
+});
+$('btnSuite').addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me);
+  if (me.gold < 100) { toast('The Luxury Suite costs 100 gold.'); return; }
+  me.gold -= 100;
+  me.atInn = true; me.hp = effectiveStats(me).maxHp; me.turns = maxTurnsFor(me); me.lastTurnAt = Date.now();
+  me.buffs.suiteFights = 3;
+  toast('🛋️ Luxury Suite: healed, turns restored, protected — and +25% gold & XP on your next 3 arena wins.');
+  await persistFighter(me); renderAll();
+});
+document.querySelectorAll('[data-bet]').forEach(b => b.addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me);
+  const bet = Number(b.getAttribute('data-bet'));
+  if (me.gold < bet) { toast('Not enough gold for a ' + bet + 'g bet.'); return; }
+  me.gold -= bet;
+  const you = 1 + Math.floor(Math.random() * 6);
+  const house = 1 + Math.floor(Math.random() * 6);
+  if (you > house) { me.gold += bet * 2; $('diceLog').textContent = '🎲 You rolled ' + you + ' vs the house’s ' + house + ' — you win ' + bet + 'g!'; }
+  else { $('diceLog').textContent = '🎲 You rolled ' + you + ' vs the house’s ' + house + ' — the house takes your ' + bet + 'g.' + (you === house ? ' (Ties go to the house.)' : ''); }
+  await persistFighter(me); renderAll();
+}));
+$('btnTurnCap').addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me);
+  if ((me.turnCapBonus || 0) >= 8) { toast('Max turns already maxed at ' + maxTurnsFor(me) + '.'); return; }
+  const cost = turnCapCost(me);
+  if (me.gold < cost) { toast('Not enough gold — +1 max turn costs ' + cost + 'g.'); return; }
+  me.gold -= cost; me.turnCapBonus = (me.turnCapBonus || 0) + 1;
+  toast('Max turns up! You can now hold ' + maxTurnsFor(me) + ' turns.');
+  await persistFighter(me); renderAll();
+});
+$('btnRefillOne').addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me); regenTurns(me);
+  if (me.turns >= maxTurnsFor(me)) { toast('Already at full turns.'); return; }
+  if (me.gold < 40) { toast('A turn refill costs 40 gold.'); return; }
+  me.gold -= 40; me.turns += 1; me.lastTurnAt = Date.now();
+  toast('Bought 1 turn (40g). Turns: ' + me.turns + '/' + maxTurnsFor(me) + '.');
+  await persistFighter(me); renderAll();
+});
+$('btnRefillAll').addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me); regenTurns(me);
+  const missing = maxTurnsFor(me) - me.turns;
+  if (missing <= 0) { toast('Already at full turns.'); return; }
+  const afford = Math.min(missing, Math.floor(me.gold / 40));
+  if (afford <= 0) { toast('A turn refill costs 40 gold.'); return; }
+  me.gold -= afford * 40; me.turns += afford; me.lastTurnAt = Date.now();
+  toast('Refilled ' + afford + ' turn' + (afford === 1 ? '' : 's') + ' (' + (afford * 40) + 'g).');
+  await persistFighter(me); renderAll();
+});
+document.querySelectorAll('[data-buy-consumable]').forEach(b => b.addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me);
+  const k = b.getAttribute('data-buy-consumable'); const c = CONSUMABLES[k]; if (!c) return;
+  if (me.gold < c.price) { toast('Not enough gold.'); return; }
+  me.gold -= c.price; me.potions[k] = (me.potions[k] || 0) + 1;
+  toast('Bought ' + c.name + ' (you hold ' + me.potions[k] + ').');
+  await persistFighter(me); renderAll();
+}));
+document.querySelectorAll('[data-use-consumable]').forEach(b => b.addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me);
+  const k = b.getAttribute('data-use-consumable');
+  if (!me.potions[k]) { toast('None left — buy one first.'); return; }
+  if (k === 'draught') {
+    const s = effectiveStats(me);
+    if (me.hp >= s.maxHp) { toast('Already at full health.'); return; }
+    me.hp = s.maxHp; me.potions[k]--;
+    toast('You quaff the Healing Draught: fully healed (' + me.hp + ' HP).');
+  } else if (k === 'tonic') {
+    if (me.buffs.xpFights >= 3) { toast('XP Tonic is already at full strength (3 wins).'); return; }
+    me.buffs.xpFights = 3; me.potions[k]--;
+    toast('XP Tonic active: +50% XP on your next 3 arena wins.');
+  } else if (k === 'charm') {
+    if (me.buffs.goldDoubleNext) { toast('Golden Charm is already active.'); return; }
+    me.buffs.goldDoubleNext = true; me.potions[k]--;
+    toast('Golden Charm active: double gold on your next arena win.');
+  }
+  await persistFighter(me); renderAll();
+}));
+$('btnPrestige').addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me);
+  if (me.level < 10) { toast('Reach level 10 to prestige.'); return; }
+  const cls = classById(me.charClass); const b = cls.bonus || {};
+  me.prestige = (me.prestige || 0) + 1;
+  me.level = 1; me.xp = 0;
+  me.attack = 5 + (b.attack || 0); me.strength = 5 + (b.strength || 0); me.defense = 5 + (b.defense || 0);
+  me.maxHp = 20 + (b.hp || 0); me.hp = me.maxHp;
+  toast('👑 Prestige ' + me.prestige + '! Back to level 1 — every arena win and training session now pays +' + Math.round(me.prestige * 10) + '% gold & XP, forever.');
+  await persistFighter(me); renderAll();
+});
+$('btnGild').addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me);
+  if (isGilded(me)) { toast('Your name is already gilded.'); return; }
+  if (me.gold < 500) { toast('Gilding your name costs 500 gold.'); return; }
+  me.gold -= 500; me.gildedUntil = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  toast('✨ Your name shines gold for 7 days!');
   await persistFighter(me); renderAll();
 });
 $('btnRandomPvp').addEventListener('click', async () => {
