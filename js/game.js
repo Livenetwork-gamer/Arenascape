@@ -14,10 +14,11 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
+const GAME_VERSION = '1.5.0';
 const CLASSES = [
-  { id: 'knight', name: 'Knight', blurb: 'Attack + Defense + Strength. Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
-  { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist. Strikes first and often. +3 Attack.', bonus: { attack: 3 } },
-  { id: 'ranger', name: 'Ranger (Arcane Archer path)', blurb: 'Fast and evasive. +2 Attack, +1 Defense, +5 max HP path bonus in duels.', bonus: { attack: 2, defense: 1 } },
+  { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
+  { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
+  { id: 'ranger', name: 'Ranger', blurb: 'Hardy skirmisher. +2 Attack, +1 Defense, +5 max HP.', bonus: { attack: 2, defense: 1, hp: 5 } },
   { id: 'battlemage', name: 'Battle Mage', blurb: 'Magic woven into melee. +2 Strength, +1 Attack — hits unusually hard.', bonus: { strength: 2, attack: 1 } }
 ];
 const FACTIONS = [
@@ -97,18 +98,26 @@ function uid() { return 'f_' + Date.now().toString(36) + Math.random().toString(
 function classById(id) { return CLASSES.find(c => c.id === id) || CLASSES[0]; }
 function factionById(id) { return FACTIONS.find(f => f.id === id) || FACTIONS[0]; }
 
-function makeFighter(name, charClass, faction, description) {
+function pinHash(pin) {
+  // FNV-1a hash — a casual deterrent for the PLAY button, not bank security.
+  let h = 0x811c9dc5;
+  const s = 'arenascape:' + String(pin);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return 'h' + h.toString(36);
+}
+const unlockedPins = new Set();
+function makeFighter(name, charClass, faction, description, pin) {
   const cls = classById(charClass);
   const b = cls.bonus || {};
   return {
     id: uid(), name: String(name).slice(0, 24), charClass, faction,
-    description: description || '',
+    description: String(description || '').slice(0, 120),
     level: 1, xp: 0, gold: 50, fame: 0, rating: 1000,
     hp: 20 + (b.hp || 0), maxHp: 20 + (b.hp || 0),
     attack: 5 + (b.attack || 0), strength: 5 + (b.strength || 0), defense: 5 + (b.defense || 0),
     turns: MAX_TURNS, lastTurnAt: Date.now(),
     inventory: [], equipped: {},
-    clanName: null, clanTag: null, atInn: false,
+    clanName: null, clanTag: null, atInn: true, pinHash: pin ? pinHash(pin) : null,
     turnCapBonus: 0, enchants: {}, potions: { draught: 0, tonic: 0, charm: 0 },
     buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 }, prestige: 0, gildedUntil: 0,
     wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
@@ -128,6 +137,7 @@ function normalizeFighter(f) {
   if (!f.buffs) f.buffs = { xpFights: 0, goldDoubleNext: false, suiteFights: 0 };
   if (f.prestige == null) f.prestige = 0;
   if (f.gildedUntil == null) f.gildedUntil = 0;
+  if (f.pinHash === undefined) f.pinHash = null;
   return f;
 }
 function maxTurnsFor(f) { return MAX_TURNS + (f.turnCapBonus || 0); }
@@ -178,7 +188,7 @@ function gainXp(f, amount, log) {
   f.xp += amount;
   let need = f.level * 100;
   while (f.xp >= need) {
-    f.xp -= need; f.level += 1; f.maxHp += 4; f.hp = f.maxHp; need = f.level * 100;
+    f.xp -= need; f.level += 1; f.maxHp += 4; f.hp = effectiveStats(f).maxHp; need = f.level * 100;
     if (log) log.push('⭐ LEVEL UP! ' + f.name + ' is now level ' + f.level + '. Max HP increased, fully healed.');
   }
 }
@@ -238,20 +248,25 @@ async function initRemote() {
     toast('Backend unreachable, using local saves instead. Check CONFIG.API_BASE_URL in js/game.js.');
   }
 }
+let busy = false;
+function setBusy(v) { busy = v; try { document.body.classList.toggle('is-busy', v); } catch (e) {} }
 async function persistFighter(f) {
-  if (remoteMode) {
-    try { await api('/fighters/' + encodeURIComponent(f.id), { method: 'PUT', body: JSON.stringify(f) }); }
-    catch (e) { toast('Could not save to server: ' + e.message); }
-    await refreshRemote();
-  } else saveLocal();
+  setBusy(true);
+  try {
+    if (remoteMode) {
+      try { await api('/fighters/' + encodeURIComponent(f.id), { method: 'PUT', body: JSON.stringify(f) }); }
+      catch (e) { toast('Could not save to server: ' + e.message); }
+      await refreshRemote();
+    } else saveLocal();
+  } finally { setBusy(false); }
 }
 async function refreshRemote() {
   if (!remoteMode) return;
   try { remoteFightersCache = await api('/fighters'); } catch (e) {}
   renderAll();
 }
-async function createFighterFlow(name, charClass, faction, description, makeActive) {
-  const f = makeFighter(name, charClass, faction, description);
+async function createFighterFlow(name, charClass, faction, description, makeActive, pin) {
+  const f = makeFighter(name, charClass, faction, description, pin);
   if (remoteMode) {
     try {
       const created = await api('/fighters', { method: 'POST', body: JSON.stringify(f) });
@@ -349,40 +364,87 @@ function renderHud(f) {
   if (f.buffs && f.buffs.suiteFights > 0) pills.push('<span class="pill inn">🛋️ Suite bonus: +25% (' + f.buffs.suiteFights + ' wins left)</span>');
   if (isGilded(f)) pills.push('<span class="pill legendary">✨ Gilded name</span>');
   $('hudBuffs').innerHTML = pills.join('');
+  const gearBits = [];
+  ['attack', 'strength', 'defense'].forEach(k => { const d = s[k] - f[k]; if (d) gearBits.push('+' + d + ' ' + k.toUpperCase()); });
+  if (s.maxHp - f.maxHp) gearBits.push('+' + (s.maxHp - f.maxHp) + ' HP');
+  $('hudBreakdown').textContent = gearBits.length ? 'Gear & enchants add: ' + gearBits.join(' · ') + ' — Training raises your base stats.' : 'No gear bonuses yet — visit the Shop.';
 }
 function fighterCard(f, showPlay) {
-  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong> <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span></div>' +
+  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong>' + (f.pinHash ? ' <span class="pill">🔒 PIN</span>' : '') + ' <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span>' + (f.description ? '<br><span class="muted small">“' + esc(f.description) + '”</span>' : '') + '</div>' +
     (showPlay ? '<button class="btn primary" data-play="' + f.id + '">PLAY</button>' : '') + '</div>';
 }
 function renderLobby() {
   const list = allFighters();
   $('fighterList').innerHTML = list.length ? list.map(f => fighterCard(f, true)).join('') : '<p class="muted">No fighters yet — create your first one below.</p>';
-  document.querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', () => { state.activeId = b.getAttribute('data-play'); if (!remoteMode) saveLocal(); renderAll(); }));
+  document.querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', () => {
+    const f = list.find(x => x.id === b.getAttribute('data-play')); if (!f) return;
+    if (f.pinHash && !unlockedPins.has(f.id)) {
+      const entered = window.prompt('🔒 This fighter is PIN-protected. Enter the PIN for ' + f.name + ':');
+      if (entered === null) return;
+      if (pinHash(String(entered).trim()) !== f.pinHash) { toast('Wrong PIN — ' + f.name + ' stays locked.'); return; }
+      unlockedPins.add(f.id);
+    }
+    state.activeId = f.id; if (!remoteMode) saveLocal(); renderAll();
+  }));
+}
+function winChance(me, opp) {
+  if (!me || me.hp <= 0) return 0;
+  const sims = 16; let wins = 0;
+  const copy = Object.assign({}, me);
+  for (let i = 0; i < sims; i++) { if (simulateFight(copy, opp, false).won) wins++; }
+  return Math.round(wins / sims * 100);
 }
 function renderOpponents() {
+  const me = active();
   $('opponentList').innerHTML = OPPONENTS.map((o, i) => {
     const t = o.turns || 1;
     const tag = t >= 5 ? ' <span class="pill">☠️ RAID BOSS</span>' : t === 3 ? ' <span class="pill">💀 BOSS</span>' : t === 2 ? ' <span class="pill">⚔️ ELITE</span>' : '';
-    return '<div class="opp"><strong>' + esc(o.name) + '</strong>' + tag + '<br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span><br><br><button class="btn primary" data-arena="' + i + '">Fight (' + t + (t === 1 ? ' turn' : ' turns') + ')</button></div>';
+    const btnCls = t >= 3 ? 'btn danger' : t === 2 ? 'btn elite' : 'btn primary';
+    let odds = '';
+    if (me) {
+      if (me.hp <= 0) odds = '<br><span class="odds-bad">You are knocked out — heal at the Inn before fighting.</span>';
+      else { const c = winChance(me, o); const band = c >= 75 ? ['odds-good', '🟢 Favoured'] : c >= 45 ? ['odds-even', '🟡 Even'] : c >= 20 ? ['odds-risky', '🟠 Risky'] : ['odds-bad', '🔴 Deadly']; odds = '<br><span class="' + band[0] + '">Your odds: ~' + c + '% — ' + band[1] + '</span>'; }
+    }
+    return '<div class="opp"><strong>' + esc(o.name) + '</strong>' + tag + '<br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span>' + odds + '<br><br><button class="' + btnCls + '" data-arena="' + i + '"' + (me && me.atInn ? ' disabled title="Check out of the Inn to fight"' : '') + '>Fight (' + t + (t === 1 ? ' turn' : ' turns') + ')' + (t >= 3 ? ' ⚠️' : '') + '</button></div>';
   }).join('');
   document.querySelectorAll('[data-arena]').forEach(b => b.addEventListener('click', () => arenaFight(Number(b.getAttribute('data-arena')))));
 }
+const SLOT_LABELS = { weapon: '⚔️ Weapons', armor: '🛡️ Armor', amulet: '📿 Amulets', boots: '🥾 Boots' };
 function renderShop(me) {
-  $('shopList').innerHTML = SHOP.map(item => {
-    const owned = (me.inventory || []).includes(item.id);
-    const bonus = Object.entries(item.bonus).map(([k, v]) => '+' + v + ' ' + k.toUpperCase()).join(', ');
-    return '<div class="item' + (item.legendary ? ' legendary' : '') + '"><strong>' + esc(item.name) + '</strong> <span class="muted small">(' + item.slot + ')</span>' + (item.legendary ? ' <span class="pill legendary">🌟 LEGENDARY</span>' : '') + '<br><span class="muted small">' + bonus + ' · ' + item.price + 'g</span><br><br>' +
-      (owned ? '<span class="pill">Owned</span>' : '<button class="btn" data-buy="' + item.id + '"' + (me.gold < item.price ? ' disabled' : '') + '>Buy — ' + item.price + 'g</button>') + '</div>';
+  $('shopList').innerHTML = ['weapon', 'armor', 'amulet', 'boots'].map(slot => {
+    const items = SHOP.filter(i => i.slot === slot);
+    return '<h3 class="shop-group">' + SLOT_LABELS[slot] + '</h3>' + items.map(item => {
+      const owned = (me.inventory || []).includes(item.id);
+      const bonus = Object.entries(item.bonus).map(([k, v]) => '+' + v + ' ' + k.toUpperCase()).join(', ');
+      const eqItem = me.equipped && me.equipped[slot] ? SHOP.find(i => i.id === me.equipped[slot]) : null;
+      let cmp = '';
+      if (eqItem && eqItem.id === item.id) cmp = '<br><span class="muted small">Currently equipped.</span>';
+      else if (eqItem) {
+        const parts = [];
+        ['attack', 'strength', 'defense', 'hp'].forEach(k => { const d = (item.bonus[k] || 0) - (eqItem.bonus[k] || 0); if (d) parts.push('<span class="' + (d > 0 ? 'delta-up' : 'delta-down') + '">' + (d > 0 ? '+' : '') + d + ' ' + k.toUpperCase() + '</span>'); });
+        cmp = '<br><span class="muted small">Equipped: ' + esc(eqItem.name) + (parts.length ? ' → ' + parts.join(', ') : ' → no stat change') + '</span>';
+      }
+      const need = item.price - me.gold;
+      return '<div class="item' + (item.legendary ? ' legendary' : '') + '"><strong>' + esc(item.name) + '</strong> <span class="muted small">(' + item.slot + ')</span>' + (item.legendary ? ' <span class="pill legendary">🌟 LEGENDARY</span>' : '') + '<br><span class="muted small">' + bonus + ' · ' + item.price + 'g</span>' + cmp + '<br><span class="muted small">🔮 Enchant raises ' + String(primaryBonusKey(item)).toUpperCase() + '</span><br><br>' +
+        (owned ? '<span class="pill">Owned</span>' : '<button class="btn" data-buy="' + item.id + '"' + (me.gold < item.price ? ' disabled' : '') + '>Buy — ' + item.price + 'g</button>' + (need > 0 ? ' <span class="muted small">need ' + need + ' more gold</span>' : '')) + '</div>';
+    }).join('');
   }).join('');
   document.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => buyItem(b.getAttribute('data-buy'))));
   const inv = (me.inventory || []).map(id => SHOP.find(i => i.id === id)).filter(Boolean);
   $('inventoryList').innerHTML = inv.length ? inv.map(item => {
     const eq = me.equipped && me.equipped[item.slot] === item.id;
-    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + '</strong> <span class="muted small">(' + item.slot + ')</span></div><button class="btn' + (eq ? ' equipped' : '') + '" data-equip="' + item.id + '">' + (eq ? 'EQUIPPED' : 'Equip') + '</button></div>';
+    const ench = (me.enchants && me.enchants[item.id]) || 0;
+    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + (ench ? ' +' + ench : '') + '</strong> <span class="muted small">(' + item.slot + ')</span></div><div class="row wrap"><button class="btn' + (eq ? ' equipped' : '') + '" data-equip="' + item.id + '">' + (eq ? 'EQUIPPED' : 'Equip') + '</button><button class="btn" data-sell="' + item.id + '">Sell — ' + Math.floor(item.price / 2) + 'g</button></div></div>';
   }).join('') : '<p class="muted">Nothing yet — buy something above.</p>';
   document.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () => equipItem(b.getAttribute('data-equip'))));
+  document.querySelectorAll('[data-sell]').forEach(b => b.addEventListener('click', () => sellItem(b.getAttribute('data-sell'))));
 }
-function renderInn(me) { $('innStatus').textContent = me.atInn ? 'You are checked in: fully protected from PvP duels.' : 'You are out in the arena: other players can challenge you.'; }
+function renderInn(me) {
+  $('innStatus').textContent = me.atInn ? 'You are checked in: fully protected from PvP duels. Resting again (Extend Stay) refills HP and turns for another 10 gold.' : 'You are out in the arena: other players can challenge you. Resting costs 10 gold: full heal, turns refilled, and PvP protection while checked in.';
+  $('btnInnRest').textContent = me.atInn ? 'Extend Stay — 10 gold (refill heal + turns)' : 'Rest at the Inn — 10 gold (heal + safety)';
+  $('btnInnLeave').disabled = !me.atInn;
+  $('btnSuite').disabled = me.atInn;
+}
 function renderClan(me) {
   $('clanInfo').innerHTML = me.clanName ? '<p>You lead <strong>[' + esc(me.clanTag) + '] ' + esc(me.clanName) + '</strong>.</p>' : '<p class="muted">No clan yet. Found one for 200 gold and your tag shows on the rank board.</p>';
   $('clanForm').classList.toggle('hidden', Boolean(me.clanName));
@@ -414,7 +476,8 @@ function renderUpgrades(me) {
     const lvl = (me.enchants && me.enchants[item.id]) || 0;
     const pk = primaryBonusKey(item);
     const cost = 250 * (lvl + 1);
-    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + (lvl ? ' +' + lvl : '') + '</strong> <span class="muted small">each level adds +1 ' + String(pk).toUpperCase() + (lvl >= 10 ? ' · MAXED' : ' · next level ' + cost + 'g') + '</span></div>' +
+    let total = 0; for (let l = lvl; l < 10; l++) total += 250 * (l + 1);
+    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + (lvl ? ' +' + lvl : '') + '</strong> <span class="muted small">each level adds +1 ' + String(pk).toUpperCase() + (lvl >= 10 ? ' · MAXED' : ' · next level ' + cost + 'g · total to max: ' + total + 'g') + '</span></div>' +
       (lvl >= 10 ? '<span class="pill">MAX +10</span>' : '<button class="btn" data-enchant="' + item.id + '"' + (me.gold < cost ? ' disabled' : '') + '>Enchant — ' + cost + 'g</button>') + '</div>';
   }).join('') : '<p class="muted">No gear yet — buy something in the Shop first.</p>';
   document.querySelectorAll('[data-enchant]').forEach(b => b.addEventListener('click', () => enchantItem(b.getAttribute('data-enchant'))));
@@ -445,11 +508,16 @@ function boardTable(rows, includeLegends) {
   return '<table><tr><th>#</th><th>Fighter</th><th>Lvl</th><th>Class</th><th>Clan</th><th>Rating</th><th>Fame</th><th>PvP</th></tr>' +
     all.map((r, i) => '<tr><td>' + (i + 1) + (i === 0 ? ' 👑' : '') + '</td><td>' + (r.gilded ? '<span class="gilded">' + esc(r.name) + ' ✨</span>' : esc(r.name)) + (r.player ? '' : ' <span class="muted">(legend)</span>') + '</td><td>' + r.level + '</td><td>' + esc(r.charClass) + '</td><td>' + (r.clanTag ? '[' + esc(r.clanTag) + ']' : '—') + '</td><td>' + r.rating + '</td><td>' + r.fame + '</td><td>' + r.pvpWins + 'W/' + r.pvpLosses + 'L</td></tr>').join('') + '</table>';
 }
+function pvpBlockReason(me, defender) {
+  if (defender.level < 3) return defender.name + ' is under new-fighter protection (below level 3) and cannot be dueled yet.';
+  if (Math.abs(me.level - defender.level) > 5) return 'Duels are limited to fighters within 5 levels of you (you are level ' + me.level + ', ' + defender.name + ' is level ' + defender.level + ').';
+  return null;
+}
 function renderPvp(me) {
   const rivals = allFighters().filter(f => f.id !== me.id);
   $('rivalList').innerHTML = rivals.length ? rivals.map(f =>
-    '<div class="fighter"><div><strong>' + gildedName(f) + '</strong> <span class="muted small">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · 🎖️ ' + f.rating + ' · 🏆 ' + f.fame + (f.atInn ? ' · 🛡️ at Inn (protected)' : '') + '</span></div>' +
-    '<button class="btn" data-duel="' + f.id + '"' + (f.atInn ? ' disabled' : '') + '>Duel (2 turns)</button></div>').join('') : '<p class="muted">No rivals yet — add a profile below, import a friend’s save, or (in remote mode) wait for other players to join.</p>';
+    '<div class="fighter"><div><strong>' + gildedName(f) + '</strong> <span class="muted small">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · 🎖️ ' + f.rating + ' · 🏆 ' + f.fame + (f.atInn ? ' · 🛡️ at Inn (protected)' : '') + (f.level < 3 ? ' · 🌱 new-fighter protection' : '') + '</span></div>' +
+    '<button class="btn" data-duel="' + f.id + '"' + (f.atInn || pvpBlockReason(me, f) ? ' disabled' : '') + '>Duel (2 turns)</button></div>').join('') : '<p class="muted">No rivals yet — add a profile below, import a friend’s save, or (in remote mode) wait for other players to join.</p>';
   document.querySelectorAll('[data-duel]').forEach(b => b.addEventListener('click', () => pvpDuel(b.getAttribute('data-duel'))));
   $('rankBoard').innerHTML = boardTable(rankedBoard(), false);
 }
@@ -460,10 +528,15 @@ function renderHistory() {
 
 /* ---------------- Actions ---------------- */
 async function arenaFight(idx) {
+  if (busy) return;
   const me = active(); if (!me) return;
+  if (me.atInn) { toast('You are checked in at the Red Dragon Inn — check out to fight.'); return; }
   if (me.hp <= 0) { toast('You are knocked out — rest at the Red Dragon Inn first.'); return; }
   const opp = OPPONENTS[idx];
-  if (!spendTurns(me, opp.turns || 1)) { renderAll(); return; }
+  const t = opp.turns || 1;
+  if (t >= 2 && !window.confirm('Fight ' + opp.name + '? This costs ' + t + ' turns.\n' + opp.name + ': Lvl ' + opp.level + ' · HP ' + opp.hp + ' · ATK ' + opp.attack + ' / STR ' + opp.strength + ' / DEF ' + opp.defense + '.')) return;
+  const lvlBefore = me.level;
+  if (!spendTurns(me, t)) { renderAll(); return; }
   const r = simulateFight(me, opp, false);
   const log = r.log.slice();
   me.hp = r.attackerHpLeft;
@@ -484,19 +557,49 @@ async function arenaFight(idx) {
   } else { me.losses++; log.push('💀 Defeat. Heal at the Red Dragon Inn and try a weaker opponent.'); }
   await recordFight(me, { type: 'arena', opponent: opp.name, won: r.won, text: (r.won ? 'Beat ' : 'Lost to ') + opp.name + ' in ' + r.rounds + ' rounds', when: new Date().toLocaleString() });
   if (!remoteMode) { /* recordFight already saved */ }
+  if (me.level > lvlBefore) toast('⭐ Level up! ' + me.name + ' is now level ' + me.level + ' — fully healed.');
   renderAll();
   const foughtBtn = document.querySelector('[data-arena="' + idx + '"]');
   showInlineLog(foughtBtn ? foughtBtn.closest('.opp') : null, log.join('\n'));
+  const recap = document.querySelector('.inline-recap');
+  if (recap) {
+    const b = document.createElement('button');
+    b.className = 'btn primary'; b.setAttribute('data-rematch', String(idx));
+    b.textContent = '↻ Rematch (' + t + (t === 1 ? ' turn' : ' turns') + ')';
+    b.addEventListener('click', () => arenaFight(idx));
+    recap.appendChild(document.createElement('br'));
+    recap.appendChild(b);
+  }
 }
 async function buyItem(id) {
+  if (busy) return;
   const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
-  if (me.gold < item.price) { toast('Not enough gold.'); return; }
-  me.gold -= item.price; me.inventory.push(id); toast('Bought ' + item.name + '.');
+  if (me.gold < item.price) { toast('Not enough gold — you need ' + (item.price - me.gold) + ' more.'); return; }
+  if (item.price >= 500 && !window.confirm('Buy ' + item.name + ' for ' + item.price + ' gold?')) return;
+  me.gold -= item.price; me.inventory.push(id); toast('Bought ' + item.name + ' — equip it from your Inventory below.');
   await persistFighter(me); renderAll();
 }
 async function equipItem(id) {
   const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
-  me.equipped[item.slot] = id; me.hp = Math.min(me.hp, effectiveStats(me).maxHp);
+  const before = effectiveStats(me).maxHp;
+  me.equipped[item.slot] = id;
+  const after = effectiveStats(me).maxHp;
+  me.hp = Math.max(1, Math.min(after, me.hp + (after - before)));
+  await persistFighter(me); renderAll();
+}
+async function sellItem(id) {
+  if (busy) return;
+  const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
+  normalizeFighter(me);
+  const value = Math.floor(item.price / 2);
+  const ench = (me.enchants && me.enchants[id]) || 0;
+  if (!window.confirm('Sell ' + item.name + ' for ' + value + ' gold?' + (ench ? ' Its +' + ench + ' enchantment will be lost.' : ''))) return;
+  if (me.equipped && me.equipped[item.slot] === id) delete me.equipped[item.slot];
+  me.inventory = (me.inventory || []).filter(x => x !== id);
+  if (me.enchants) delete me.enchants[id];
+  me.gold += value;
+  me.hp = Math.min(me.hp, effectiveStats(me).maxHp);
+  toast('Sold ' + item.name + ' for ' + value + ' gold.');
   await persistFighter(me); renderAll();
 }
 async function pvpDuel(defenderId) {
@@ -505,6 +608,8 @@ async function pvpDuel(defenderId) {
   if (!defender) return;
   if (defender.atInn) { toast(defender.name + ' is resting at the Red Dragon Inn and cannot be dueled.'); return; }
   if (me.hp <= 0 || defender.hp <= 0) { toast('A fighter with 0 HP cannot duel — heal at the Inn first.'); return; }
+  const blocked = pvpBlockReason(me, defender);
+  if (blocked) { toast(blocked); return; }
   if (!spendTurns(me, 2)) { renderAll(); return; }
   await runPvp(me, defender, 'duel');
 }
@@ -550,19 +655,44 @@ document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click
   document.querySelectorAll('.tabpane').forEach(p => p.classList.toggle('hidden', p.getAttribute('data-pane') !== b.getAttribute('data-tab')));
 }));
 document.querySelectorAll('[data-stat]').forEach(b => b.addEventListener('click', async () => {
+  if (busy) return;
   const me = active(); if (!me) return;
   if (!spendTurns(me, 1)) { renderAll(); return; }
   const stat = b.getAttribute('data-stat'); me[stat] += 1;
-  const log = ['You train ' + stat.toUpperCase() + ' → ' + me[stat] + '.'];
-  gainXp(me, Math.round(15 * prestigeMult(me)), log);
+  const xpGain = Math.round(15 * prestigeMult(me));
+  const log = ['You train ' + stat.toUpperCase() + ' → ' + me[stat] + '. (+' + xpGain + ' XP)'];
+  const lvlBefore = me.level;
+  gainXp(me, xpGain, log);
+  if (me.level > lvlBefore) toast('⭐ Level up! ' + me.name + ' is now level ' + me.level + ' — fully healed.');
+  $('trainLog').textContent = log.join('\n');
+  await persistFighter(me); renderAll(); $('trainLog').textContent = log.join('\n');
+  try { $('trainLog').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+}));
+document.querySelectorAll('[data-train5]').forEach(b => b.addEventListener('click', async () => {
+  if (busy) return;
+  const me = active(); if (!me) return;
+  if (!spendTurns(me, 5)) { renderAll(); return; }
+  const stat = b.getAttribute('data-train5'); me[stat] += 5;
+  const xpGain = Math.round(75 * prestigeMult(me));
+  const log = ['You train ' + stat.toUpperCase() + ' ×5 → ' + me[stat] + '. (+' + xpGain + ' XP)'];
+  const lvlBefore = me.level;
+  gainXp(me, xpGain, log);
+  if (me.level > lvlBefore) toast('⭐ Level up! ' + me.name + ' is now level ' + me.level + ' — fully healed.');
   $('trainLog').textContent = log.join('\n');
   await persistFighter(me); renderAll(); $('trainLog').textContent = log.join('\n');
   try { $('trainLog').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
 }));
 $('createForm').addEventListener('submit', async e => {
   e.preventDefault(); const fd = new FormData(e.target);
-  const f = await createFighterFlow(fd.get('name'), fd.get('charClass'), fd.get('faction'), fd.get('description'), true);
-  toast('Welcome to the arena, ' + f.name + '!'); e.target.reset(); fillSelects(); renderAll();
+  const name = String(fd.get('name') || '').trim();
+  if (name && allFighters().some(f => f.name.toLowerCase() === name.toLowerCase())) {
+    if (!window.confirm('A fighter named “' + name + '” already exists on this board. Create another with the same name?')) return;
+  }
+  const pin = String(fd.get('pin') || '').trim();
+  if (pin && !/^\d{4,6}$/.test(pin)) { toast('PIN must be 4–6 digits (or leave it empty).'); return; }
+  const f = await createFighterFlow(fd.get('name'), fd.get('charClass'), fd.get('faction'), fd.get('description'), true, pin);
+  toast('Welcome to the arena, ' + f.name + '! You start safe at the Red Dragon Inn — check out when you are ready to fight.');
+  e.target.reset(); fillSelects(); renderAll();
 });
 $('addRivalForm').addEventListener('submit', async e => {
   e.preventDefault(); const fd = new FormData(e.target);
@@ -572,17 +702,20 @@ $('addRivalForm').addEventListener('submit', async e => {
 $('clanForm').addEventListener('submit', async e => {
   e.preventDefault(); const me = active(); if (!me) return;
   if (me.gold < 200) { toast('Founding a clan costs 200 gold — you have ' + me.gold + '.'); return; }
-  const fd = new FormData(e.target); me.gold -= 200; me.clanName = fd.get('clanName'); me.clanTag = String(fd.get('clanTag')).toUpperCase();
+  const fd = new FormData(e.target);
+  const tag = String(fd.get('clanTag')).toUpperCase();
+  if (!window.confirm('Found clan “' + fd.get('clanName') + '” [' + tag + '] for 200 gold? The name and tag are permanent.')) return;
+  me.gold -= 200; me.clanName = fd.get('clanName'); me.clanTag = tag;
   toast('Clan founded: [' + me.clanTag + '] ' + me.clanName);
   await persistFighter(me); renderAll();
 });
 $('btnInnRest').addEventListener('click', async () => {
   const me = active(); if (!me) return;
-  if (me.atInn) { toast('You are already resting at the Red Dragon Inn.'); return; }
   if (me.gold < 10) { toast('Resting at the Inn costs 10 gold — you only have ' + me.gold + '. Win a bout in the Arena to earn more.'); return; }
+  const extending = me.atInn;
   me.gold -= 10;
   me.atInn = true; me.hp = effectiveStats(me).maxHp; me.turns = maxTurnsFor(me); me.lastTurnAt = Date.now();
-  toast('You rest at the Red Dragon Inn (-10 gold): fully healed, turns restored, safe from duels.');
+  toast(extending ? 'You extend your stay (-10 gold): healed, turns refilled, still protected.' : 'You rest at the Red Dragon Inn (-10 gold): fully healed, turns restored, safe from duels.');
   await persistFighter(me); renderAll();
 });
 $('btnInnLeave').addEventListener('click', async () => {
@@ -615,6 +748,7 @@ $('btnTurnCap').addEventListener('click', async () => {
   if ((me.turnCapBonus || 0) >= 8) { toast('Max turns already maxed at ' + maxTurnsFor(me) + '.'); return; }
   const cost = turnCapCost(me);
   if (me.gold < cost) { toast('Not enough gold — +1 max turn costs ' + cost + 'g.'); return; }
+  if (!window.confirm('Buy +1 max turn (permanent) for ' + cost + ' gold? Your turn cap becomes ' + (maxTurnsFor(me) + 1) + '.')) return;
   me.gold -= cost; me.turnCapBonus = (me.turnCapBonus || 0) + 1;
   toast('Max turns up! You can now hold ' + maxTurnsFor(me) + ' turns.');
   await persistFighter(me); renderAll();
@@ -668,6 +802,7 @@ document.querySelectorAll('[data-use-consumable]').forEach(b => b.addEventListen
 $('btnPrestige').addEventListener('click', async () => {
   const me = active(); if (!me) return; normalizeFighter(me);
   if (me.level < 10) { toast('Reach level 10 to prestige.'); return; }
+  if (!window.confirm('Prestige ' + me.name + '?\n\nRESETS: level → 1, XP → 0, Attack / Strength / Defense / HP → class base values.\nKEEPS: gold, gear & enchantments, clan, fame, rating, PvP record, turn upgrades, consumables.\nREWARD: a permanent +10% gold & XP bonus that stacks with every prestige.')) return;
   const cls = classById(me.charClass); const b = cls.bonus || {};
   me.prestige = (me.prestige || 0) + 1;
   me.level = 1; me.xp = 0;
@@ -692,11 +827,28 @@ $('btnRandomPvp').addEventListener('click', async () => {
   try { opp = await getRandomOpponent(me); } catch (e) { toast('Matchmaking failed: ' + e.message); return; }
   if (!opp) { toast(remoteMode ? 'No eligible random opponent on the server yet (everyone else is new, resting, or it’s just you).' : 'No eligible local rival yet — add a profile in PvP or import a friend’s save first.'); return; }
   if (opp.hp <= 0) { toast(opp.name + ' was matched but is knocked out — try again for another opponent.'); return; }
+  const blocked = pvpBlockReason(me, opp);
+  if (blocked) { toast(blocked + ' Try again for another opponent.'); return; }
   if (!spendTurns(me, 2)) { renderAll(); return; }
   toast('🎲 Matched against ' + opp.name + ' (Lvl ' + opp.level + ', rating ' + opp.rating + ')!');
   await runPvp(me, opp, 'random');
 });
-$('btnSwitch').addEventListener('click', () => { state.activeId = null; if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+$('btnSwitch').addEventListener('click', () => { state.activeId = null; unlockedPins.clear(); if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+$('btnPin').addEventListener('click', async () => {
+  const me = active(); if (!me) return; normalizeFighter(me);
+  if (me.pinHash) {
+    const cur = window.prompt('Enter ' + me.name + '’s current PIN:');
+    if (cur === null) return;
+    if (pinHash(String(cur).trim()) !== me.pinHash) { toast('Wrong current PIN.'); return; }
+  }
+  const next = window.prompt('Set a new PIN for ' + me.name + ' (4–6 digits). Leave empty to remove PIN protection:');
+  if (next === null) return;
+  const p = String(next).trim();
+  if (p && !/^\d{4,6}$/.test(p)) { toast('PIN must be 4–6 digits.'); return; }
+  me.pinHash = p ? pinHash(p) : null;
+  toast(p ? '🔒 PIN set for ' + me.name + ' — the PLAY button for this fighter now asks for it.' : 'PIN removed for ' + me.name + '.');
+  await persistFighter(me); renderAll();
+});
 $('btnRefreshRemote').addEventListener('click', refreshRemote);
 $('btnExportOne').addEventListener('click', () => {
   const me = active(); if (!me) return;
@@ -718,4 +870,4 @@ $('importFile').addEventListener('change', e => {
 });
 
 /* Boot */
-(async function boot() { fillSelects(); await initRemote(); renderAll(); })();
+(async function boot() { const vt = $('versionTag'); if (vt) vt.textContent = 'v' + GAME_VERSION; fillSelects(); await initRemote(); renderAll(); })();

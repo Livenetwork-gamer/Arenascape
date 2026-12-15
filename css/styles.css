@@ -20,6 +20,15 @@ main{max-width:1020px;margin:0 auto;padding:18px}
 .gilded{color:#ffd970;font-weight:bold;text-shadow:0 0 8px rgba(255,217,112,.45)}
 .hud-buffs{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .hud-buffs:empty{display:none}
+.btn.danger{background:#6e1f1f;border-color:#a33;color:#ffd9d9}
+.btn.elite{background:#4a3510;border-color:#8a6a20;color:#ffd970}
+body.is-busy .btn{opacity:.55;pointer-events:none}
+.odds-good{color:#8ff0b3}.odds-even{color:#f3d27a}.odds-risky{color:#ffb26b}.odds-bad{color:#ff8a8a}
+.delta-up{color:#8ff0b3}.delta-down{color:#ff8a8a}
+.shop-group{grid-column:1/-1;margin:16px 0 0}
+.patchnotes{margin:10px 0}
+.patchnotes summary{cursor:pointer;color:var(--accent)}
+@media (max-width:640px){.hud{padding:10px 12px}.stat-grid{gap:6px}}
 .item.legendary{border-color:var(--accent);background:linear-gradient(160deg,#2a2110,var(--card2));box-shadow:0 0 14px rgba(232,179,75,.25)}
 .muted{color:var(--muted)}.small{font-size:13px}.center{text-align:center}
 .hidden{display:none!important}
