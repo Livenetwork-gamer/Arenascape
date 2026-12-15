@@ -50,3 +50,9 @@ CREATE TABLE IF NOT EXISTS fights (
 );
 
 CREATE INDEX IF NOT EXISTS idx_fights_fighter ON fights (fighter_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS accounts (
+  username   TEXT PRIMARY KEY,
+  pass_hash  TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);

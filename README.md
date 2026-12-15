@@ -20,12 +20,16 @@ players can duel **random real players** in PvP.
 - **Hall of Fame** — player fighters ranked alongside the arena legends
 - **PvP section** — challenge a specific rival, a **Multiplayer Rank Board**
   (Elo-style rating, everyone starts at 1000), and **random matchmaking** (below)
+- **Accounts & profiles** — lightweight register/login (username + SHA-256-hashed password,
+  stored server-side); fighters created while logged in are **owned** by that account and only
+  it can press PLAY for them; unclaimed legacy fighters can be claimed from the HUD; every
+  fighter has a read-only 👁 View profile (stats, gear, records, owner)
 - **Fair-play protections** — optional per-fighter PIN locks the PLAY button (hashed, set at
   creation or in the HUD), new fighters start safe at the Inn, duels are limited to fighters
   within 5 levels of each other, and fighters below level 3 can't be dueled at all
 - **Help & patch notes** — a full in-game Help tab (stats, combat math, boss/Inn/PvP rules,
   exactly what Prestige keeps vs resets) and a changelog in the Lobby; the game version
-  (currently **v1.6.0**) shows next to the Lobby title
+  (currently **v1.7.0**) shows next to the Lobby title
 - **Save export / import** — download a fighter (or board) as JSON and import it elsewhere
 
 ## Two ways to save — read this first
@@ -139,6 +143,8 @@ a binding configured in `wrangler.toml`, not a password in code.
 | `GET /pvp/random-opponent?fighterId=<id>` | **Random matchmaking** (see below) |
 | `POST /pvp/matchmake` `{ fighterId }` | Same matchmaking, POST form |
 | `POST /pvp/result` `{ winnerId, loserId }` | Record a PvP result on **both** fighters |
+| `POST /accounts` `{ username, passHash }` | Register an account (201; 409 if the name is taken) |
+| `POST /accounts/login` `{ username, passHash }` | Log in (200 `{ ok: true, username }`; 401 on bad credentials) |
 
 ### Random PvP matchmaking — how it flows
 

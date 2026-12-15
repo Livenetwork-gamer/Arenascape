@@ -28,6 +28,11 @@ body.is-busy .btn{opacity:.55;pointer-events:none}
 .shop-group{grid-column:1/-1;margin:16px 0 0}
 .patchnotes{margin:10px 0}
 .patchnotes summary{cursor:pointer;color:var(--accent)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:flex-start;justify-content:center;padding:20px 14px;z-index:60;overflow:auto}
+.modal.hidden{display:none}
+.modal-card{max-width:560px;width:100%;position:relative;margin-top:24px}
+.modal-x{position:absolute;top:10px;right:10px}
+.account-box input{background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;min-height:44px;font-size:16px}
 @media (max-width:640px){.hud{padding:10px 12px}.stat-grid{gap:6px}}
 .item.legendary{border-color:var(--accent);background:linear-gradient(160deg,#2a2110,var(--card2));box-shadow:0 0 14px rgba(232,179,75,.25)}
 .muted{color:var(--muted)}.small{font-size:13px}.center{text-align:center}

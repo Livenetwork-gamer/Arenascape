@@ -28,6 +28,7 @@
       <strong id="hudName">—</strong>
       <span id="hudClassFaction" class="muted"></span>
       <span id="hudClan" class="pill hidden"></span>
+      <span id="hudOwner" class="pill hidden"></span>
       <span id="hudInn" class="pill inn hidden">🛡️ Resting at Red Dragon Inn</span>
     </div>
     <div class="hud-stats">
@@ -43,6 +44,7 @@
     <p id="hudBreakdown" class="muted small"></p>
     <div class="hud-actions">
       <button id="btnSwitch" class="btn ghost">Switch Fighter</button>
+      <button id="btnClaim" class="btn ghost hidden">🏷 Claim Fighter</button>
       <button id="btnPin" class="btn ghost">🔒 Set PIN</button>
       <button id="btnExportOne" class="btn ghost">Export Save</button>
     </div>
@@ -52,10 +54,24 @@
   <!-- Lobby / Create -->
   <section id="lobby" class="card">
     <h2>Lobby — Your Fighters <span id="versionTag" class="muted small"></span></h2>
+    <div class="account-box">
+      <h3>👤 Account</h3>
+      <p id="accountStatus" class="muted small"></p>
+      <div class="row wrap">
+        <input id="loginUser" maxlength="20" placeholder="Username" autocomplete="username">
+        <input id="loginPass" type="password" maxlength="64" placeholder="Password (6+ characters)" autocomplete="current-password">
+        <button id="btnLogin" class="btn primary">Log In</button>
+        <button id="btnRegister" class="btn">Register</button>
+        <button id="btnLogout" class="btn ghost hidden">Log Out</button>
+      </div>
+      <p class="muted small">Owning a fighter means only your account can press PLAY for it — everyone can still 👁 View any fighter's profile. Passwords are hashed (SHA-256) before they leave your browser. This is a friendly fan game with a lightweight login, not a bank vault: don't reuse an important password.</p>
+    </div>
+    <hr>
     <p class="muted">Pick a saved fighter to play, import a save file, or create a new one. New fighters start <strong>safe at the Red Dragon Inn</strong> — check out when you're ready to fight. Set a PIN on a fighter so only you can press PLAY for them. New to the game? Open the <strong>Help</strong> tab in-game for the full rules.</p>
     <details class="patchnotes">
       <summary>📜 Patch Notes</summary>
       <div class="muted small">
+        <p><strong>v1.7.0 — Dec 15, 2026:</strong> Accounts &amp; fighter profiles — register/log in from the Lobby; fighters you create while logged in are <strong>owned</strong> by your account and only your account can press PLAY for them. Existing unclaimed fighters can be claimed from the HUD (🏷 Claim Fighter). Every fighter now has a 👁 <strong>View</strong> button (Lobby cards and PvP rival list) opening a read-only profile: level, stats, equipped gear with enchant levels, records, fame/rating and owner.</p>
         <p><strong>v1.6.0 — Dec 15, 2026:</strong> Diminishing returns on arena farming — repeated wins against the same opponent taper its gold &amp; XP: 100% for your first 3 wins, 75% for wins 4–6, 50% for wins 7–10, 25% beyond that. Fame is never tapered, each opponent tracks separately, and a counter resets after 4 hours away from that opponent. Your current rate is shown on the opponent's card and in the fight recap.</p>
         <p><strong>v1.5.0 — Dec 15, 2026 (playtest feedback fixes):</strong> Fighter PINs (optional at creation, or via 🔒 Set PIN) gate the PLAY button; new fighters start at the Inn; PvP duels limited to within 5 levels and fighters under level 3 are protected; in-game Help tab and this changelog; confirmations on boss fights, 500g+ purchases, Prestige, clan founding and turn upgrades; boss/elite buttons restyled; Rematch button after every arena fight; win-odds estimate on every opponent; busy state while saving (no more double-spend clicks); shop grouped by slot with equipped-gear comparisons, "need X more gold" hints and sell-back at 50%; level-ups and Inn rests now heal to your true geared max HP, and equipping HP gear raises current HP too; Inn rest while checked in is now Extend Stay; bulk training ×5; training log shows XP; Ranger's promised +5 HP is real now; descriptions show on lobby cards.</p>
         <p><strong>v1.4.0 — Dec 15, 2026:</strong> Gold sinks — Upgrades tab (turn upgrades & refills, consumables, enchantments, Prestige, gilded name), Inn Luxury Suite and Inn Dice.</p>
@@ -261,7 +277,7 @@
         <h3>Prestige</h3>
         <p class="muted">At level 10+ you may Prestige: level, XP and base stats reset to 1, but you <strong>keep</strong> gold, gear &amp; enchantments, clan, fame, rating, PvP record, turn upgrades and consumables — and gain a permanent +10% gold &amp; XP, stacking per prestige. The button asks for confirmation and lists all of this again.</p>
         <h3>Protecting your fighter</h3>
-        <p class="muted">Set a <strong>PIN</strong> (at creation, or 🔒 Set PIN in the HUD) and the PLAY button will ask for it. The PIN unlocks for that fighter until you press Switch Fighter or reload. It's a deterrent against casual drive-by play, not a bank vault — the shared board is a friendly, unauthenticated fan game, so don't put anything sensitive in names or descriptions.</p>
+        <p class="muted"><strong>Accounts:</strong> register or log in from the Lobby. Fighters you create while logged in are <strong>owned</strong> by your account — only your account can press PLAY for them, though anyone can 👁 View their profile. Fighters created before accounts existed are <em>unclaimed</em>: anyone can play them, and the first logged-in player to press 🏷 Claim Fighter (in the HUD, while playing that fighter) takes ownership. <strong>PINs</strong> still work as a second lock (at creation, or 🔒 Set PIN): the PLAY button asks for it, and it unlocks until you press Switch Fighter or reload. Both are deterrents against casual drive-by play, not bank vaults — don't reuse an important password, and don't put anything sensitive in names or descriptions.</p>
         <h3>Saving</h3>
         <p class="muted">With the backend connected (header shows "Server save"), fighters live on the shared server and the rank board is global. Buttons dim while a save is in flight — wait for them to come back before tapping again. Full rules and setup live in the <a href="https://github.com/Livenetwork-gamer/Arenascape" target="_blank" rel="noopener">GitHub repo &amp; README</a>. Current version and changes: see Patch Notes in the Lobby.</p>
       </div>
@@ -286,6 +302,13 @@
 <footer class="muted small center">
   ArenaScape — a fan recreation of the classic Tip.It arena RPG. Static frontend for GitHub Pages; optional Cloudflare Worker + D1 backend for shared multiplayer. <a href="https://github.com/Livenetwork-gamer/Arenascape" target="_blank" rel="noopener">GitHub repo &amp; README</a>
 </footer>
+
+<div id="profileModal" class="modal hidden">
+  <div class="modal-card card">
+    <button id="btnCloseProfile" class="btn ghost modal-x">✕ Close</button>
+    <div id="profileBody"></div>
+  </div>
+</div>
 
 <div id="toast" class="toast hidden"></div>
 <script src="js/game.js"></script>

@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '1.6.0';
+const GAME_VERSION = '1.7.0';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -117,7 +117,7 @@ function makeFighter(name, charClass, faction, description, pin) {
     attack: 5 + (b.attack || 0), strength: 5 + (b.strength || 0), defense: 5 + (b.defense || 0),
     turns: MAX_TURNS, lastTurnAt: Date.now(),
     inventory: [], equipped: {},
-    clanName: null, clanTag: null, atInn: true, pinHash: pin ? pinHash(pin) : null, fatigue: {},
+    clanName: null, clanTag: null, atInn: true, pinHash: pin ? pinHash(pin) : null, fatigue: {}, owner: null,
     turnCapBonus: 0, enchants: {}, potions: { draught: 0, tonic: 0, charm: 0 },
     buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 }, prestige: 0, gildedUntil: 0,
     wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
@@ -139,6 +139,7 @@ function normalizeFighter(f) {
   if (f.gildedUntil == null) f.gildedUntil = 0;
   if (f.pinHash === undefined) f.pinHash = null;
   if (!f.fatigue) f.fatigue = {};
+  if (f.owner === undefined) f.owner = null;
   return f;
 }
 const FATIGUE_RESET_MS = 4 * 60 * 60 * 1000; // 4 hours
@@ -274,8 +275,58 @@ async function refreshRemote() {
   try { remoteFightersCache = await api('/fighters'); } catch (e) {}
   renderAll();
 }
+/* ---------------- Accounts (lightweight login) ---------------- */
+let sessionUser = null;
+try { sessionUser = localStorage.getItem('arenascape_session_user') || null; } catch (e) {}
+function setSession(u) {
+  sessionUser = u;
+  try { if (u) localStorage.setItem('arenascape_session_user', u); else localStorage.removeItem('arenascape_session_user'); } catch (e) {}
+}
+async function hashPassword(username, password) {
+  const s = 'arenascape:' + String(username).toLowerCase() + ':' + String(password);
+  try {
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+      return 'sha256:' + [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (e) {}
+  return pinHash(s);
+}
+async function accountCall(path, body) {
+  try {
+    const res = await fetch(CONFIG.API_BASE_URL.replace(/\/$/, '') + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let data = null; try { data = await res.json(); } catch (e) {}
+    return { status: res.status, data };
+  } catch (e) { return { status: 0, data: { error: 'Network error — is the backend reachable?' } }; }
+}
+function renderAccount() {
+  const logged = Boolean(sessionUser);
+  $('accountStatus').innerHTML = logged
+    ? 'Logged in as <strong>' + esc(sessionUser) + '</strong> — fighters you create are owned by your account, and only you can press PLAY for them.'
+    : (remoteMode ? 'Not logged in. Register or log in to own fighters: only the owner account can press PLAY for an owned fighter. Anyone can 👁 View any fighter.' : 'Accounts need the server connection — in local mode fighters live in this browser only.');
+  $('btnLogout').classList.toggle('hidden', !logged);
+  $('btnLogin').classList.toggle('hidden', logged);
+  $('btnRegister').classList.toggle('hidden', logged);
+  $('loginUser').classList.toggle('hidden', logged);
+  $('loginPass').classList.toggle('hidden', logged);
+}
+async function doAuth(isRegister) {
+  if (!remoteMode) { toast('Accounts need the server connection.'); return; }
+  const username = String($('loginUser').value || '').trim();
+  const password = String($('loginPass').value || '');
+  if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) { toast('Username must be 3–20 characters: letters, numbers, underscore.'); return; }
+  if (password.length < 6) { toast('Password must be at least 6 characters.'); return; }
+  const passHash = await hashPassword(username, password);
+  const res = await accountCall(isRegister ? '/accounts' : '/accounts/login', { username, passHash });
+  if (isRegister && res.status === 201) { setSession((res.data && res.data.username) || username); toast('Account created — welcome, ' + sessionUser + '!'); }
+  else if (!isRegister && res.status === 200) { setSession((res.data && res.data.username) || username); toast('Logged in as ' + sessionUser + '.'); }
+  else toast(((res.data && res.data.error) || 'Account request failed') + ' (' + res.status + ')');
+  renderAccount(); renderAll();
+}
+
 async function createFighterFlow(name, charClass, faction, description, makeActive, pin) {
   const f = makeFighter(name, charClass, faction, description, pin);
+  if (sessionUser) f.owner = sessionUser;
   if (remoteMode) {
     try {
       const created = await api('/fighters', { method: 'POST', body: JSON.stringify(f) });
@@ -349,6 +400,7 @@ function showInlineLog(anchor, text) {
 
 function renderAll() {
   const me = active();
+  renderAccount();
   renderLobby();
   if (me) { allFighters().forEach(normalizeFighter); regenTurns(me); renderHud(me); renderOpponents(); renderShop(me); renderInn(me); renderClan(me); renderUpgrades(me); renderPvp(me); renderHall(); renderHistory(); }
   $('lobby').classList.toggle('hidden', Boolean(me));
@@ -365,6 +417,10 @@ function renderHud(f) {
   $('hudClan').classList.toggle('hidden', !f.clanName);
   if (f.clanName) $('hudClan').textContent = '[' + f.clanTag + '] ' + f.clanName;
   $('hudInn').classList.toggle('hidden', !f.atInn);
+  normalizeFighter(f);
+  $('hudOwner').classList.toggle('hidden', !f.owner);
+  if (f.owner) $('hudOwner').textContent = 'Owner: ' + f.owner + (f.owner === sessionUser ? ' (you)' : '');
+  $('btnClaim').classList.toggle('hidden', !(sessionUser && !f.owner));
   $('hudStats').innerHTML = '<div>⚔️ Attack<br><b>' + s.attack + '</b></div><div>💪 Strength<br><b>' + s.strength + '</b></div><div>🛡️ Defense<br><b>' + s.defense + '</b></div><div>Arena<br><b>' + f.wins + 'W / ' + f.losses + 'L</b></div><div>PvP<br><b>' + f.pvpWins + 'W / ' + f.pvpLosses + 'L</b></div>';
   const pills = [];
   if (f.prestige) pills.push('<span class="pill">👑 Prestige ' + f.prestige + ' (+' + Math.round(f.prestige * 10) + '% gold/XP)</span>');
@@ -379,8 +435,31 @@ function renderHud(f) {
   $('hudBreakdown').textContent = gearBits.length ? 'Gear & enchants add: ' + gearBits.join(' · ') + ' — Training raises your base stats.' : 'No gear bonuses yet — visit the Shop.';
 }
 function fighterCard(f, showPlay) {
-  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong>' + (f.pinHash ? ' <span class="pill">🔒 PIN</span>' : '') + ' <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span>' + (f.description ? '<br><span class="muted small">“' + esc(f.description) + '”</span>' : '') + '</div>' +
-    (showPlay ? '<button class="btn primary" data-play="' + f.id + '">PLAY</button>' : '') + '</div>';
+  const ownedByOther = f.owner && f.owner !== sessionUser;
+  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong>' + (f.pinHash ? ' <span class="pill">🔒 PIN</span>' : '') + ' <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span>' + (f.description ? '<br><span class="muted small">“' + esc(f.description) + '”</span>' : '') + '<br><span class="muted small">' + (f.owner ? 'Owner: ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') : 'Unclaimed — anyone can play this fighter') + '</span></div>' +
+    '<div class="row wrap">' + (showPlay && !ownedByOther ? '<button class="btn primary" data-play="' + f.id + '">PLAY</button>' : '') + '<button class="btn" data-view="' + f.id + '">👁 View</button></div></div>';
+}
+function viewFighter(id) {
+  const f = allFighters().find(x => x.id === id); if (!f) return;
+  normalizeFighter(f);
+  const s = effectiveStats(f);
+  const gear = Object.entries(f.equipped || {}).map(([slot, itemId]) => {
+    const item = SHOP.find(i => i.id === itemId); if (!item) return '';
+    const ench = (f.enchants && f.enchants[itemId]) || 0;
+    const bonus = Object.entries(item.bonus).map(([k, v]) => '+' + v + ' ' + k.toUpperCase()).join(', ');
+    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + (ench ? ' +' + ench : '') + '</strong> <span class="muted small">(' + slot + ') ' + bonus + '</span></div></div>';
+  }).filter(Boolean).join('');
+  $('profileBody').innerHTML =
+    '<h2>' + gildedName(f) + (f.pinHash ? ' <span class="pill">🔒 PIN</span>' : '') + '</h2>' +
+    '<p class="muted">' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + '] ' + esc(f.clanName) : '') + (f.atInn ? ' · 🛡️ at the Inn' : '') + '</p>' +
+    (f.description ? '<p>“' + esc(f.description) + '”</p>' : '') +
+    '<div class="stat-grid">' +
+    '<div>⭐ Level<br><b>' + f.level + '</b></div><div>❤️ HP<br><b>' + f.hp + '/' + s.maxHp + '</b></div><div>⚔️ Attack<br><b>' + s.attack + '</b></div><div>💪 Strength<br><b>' + s.strength + '</b></div><div>🛡️ Defense<br><b>' + s.defense + '</b></div><div>🏆 Fame<br><b>' + f.fame + '</b></div><div>🎖️ Rating<br><b>' + f.rating + '</b></div><div>🪙 Gold<br><b>' + f.gold + '</b></div>' +
+    '<div>Arena<br><b>' + f.wins + 'W / ' + f.losses + 'L</b></div><div>PvP<br><b>' + f.pvpWins + 'W / ' + f.pvpLosses + 'L</b></div>' + (f.prestige ? '<div>👑 Prestige<br><b>' + f.prestige + '</b></div>' : '') + '<div>⚡ Turn cap<br><b>' + maxTurnsFor(f) + '</b></div>' +
+    '</div>' +
+    '<h3>Equipped gear</h3>' + (gear || '<p class="muted">Nothing equipped.</p>') +
+    '<p class="muted small">' + (f.owner ? 'Owner: ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') : 'Unclaimed fighter — anyone can play it; a logged-in player can claim it from the HUD while playing it.') + '</p>';
+  $('profileModal').classList.remove('hidden');
 }
 function renderLobby() {
   const list = allFighters();
@@ -395,6 +474,7 @@ function renderLobby() {
     }
     state.activeId = f.id; if (!remoteMode) saveLocal(); renderAll();
   }));
+  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewFighter(b.getAttribute('data-view'))));
 }
 function winChance(me, opp) {
   if (!me || me.hp <= 0) return 0;
@@ -528,8 +608,9 @@ function renderPvp(me) {
   const rivals = allFighters().filter(f => f.id !== me.id);
   $('rivalList').innerHTML = rivals.length ? rivals.map(f =>
     '<div class="fighter"><div><strong>' + gildedName(f) + '</strong> <span class="muted small">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · 🎖️ ' + f.rating + ' · 🏆 ' + f.fame + (f.atInn ? ' · 🛡️ at Inn (protected)' : '') + (f.level < 3 ? ' · 🌱 new-fighter protection' : '') + '</span></div>' +
-    '<button class="btn" data-duel="' + f.id + '"' + (f.atInn || pvpBlockReason(me, f) ? ' disabled' : '') + '>Duel (2 turns)</button></div>').join('') : '<p class="muted">No rivals yet — add a profile below, import a friend’s save, or (in remote mode) wait for other players to join.</p>';
+    '<span class="row wrap"><button class="btn" data-duel="' + f.id + '"' + (f.atInn || pvpBlockReason(me, f) ? ' disabled' : '') + '>Duel (2 turns)</button><button class="btn" data-view="' + f.id + '">👁 View</button></span></div>').join('') : '<p class="muted">No rivals yet — add a profile below, import a friend’s save, or (in remote mode) wait for other players to join.</p>';
   document.querySelectorAll('[data-duel]').forEach(b => b.addEventListener('click', () => pvpDuel(b.getAttribute('data-duel'))));
+  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewFighter(b.getAttribute('data-view'))));
   $('rankBoard').innerHTML = boardTable(rankedBoard(), false);
 }
 function renderHall() { $('hallList').innerHTML = boardTable(rankedBoard(), true); }
@@ -852,6 +933,19 @@ $('btnRandomPvp').addEventListener('click', async () => {
   await runPvp(me, opp, 'random');
 });
 $('btnSwitch').addEventListener('click', () => { state.activeId = null; unlockedPins.clear(); if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+$('btnRegister').addEventListener('click', () => doAuth(true));
+$('btnLogin').addEventListener('click', () => doAuth(false));
+$('btnLogout').addEventListener('click', () => { setSession(null); unlockedPins.clear(); toast('Logged out.'); renderAccount(); renderAll(); });
+$('btnClaim').addEventListener('click', async () => {
+  const me = active(); if (!me || !sessionUser) return; normalizeFighter(me);
+  if (me.owner) { toast('Already owned by ' + me.owner + '.'); return; }
+  if (!window.confirm('Claim ' + me.name + ' as yours? Only the account "' + sessionUser + '" will be able to press PLAY for this fighter afterwards.')) return;
+  me.owner = sessionUser;
+  toast('🏷 ' + me.name + ' is now owned by ' + sessionUser + '.');
+  await persistFighter(me); renderAll();
+});
+$('btnCloseProfile').addEventListener('click', () => $('profileModal').classList.add('hidden'));
+$('profileModal').addEventListener('click', e => { if (e.target === $('profileModal')) $('profileModal').classList.add('hidden'); });
 $('btnPin').addEventListener('click', async () => {
   const me = active(); if (!me) return; normalizeFighter(me);
   if (me.pinHash) {

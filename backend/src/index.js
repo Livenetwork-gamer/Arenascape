@@ -13,6 +13,8 @@
 //   GET    /pvp/random-opponent?fighterId=   random matchmaking (query version)
 //   POST   /pvp/matchmake  { fighterId }     random matchmaking (POST version)
 //   POST   /pvp/result     { winnerId, loserId }  record a PvP result on BOTH fighters
+//   POST   /accounts       { username, passHash }  create an account
+//   POST   /accounts/login { username, passHash }  verify credentials
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -184,6 +186,27 @@ export default {
         await env.DB.prepare('INSERT INTO fights (fighter_id,type,opponent,won,text) VALUES (?,?,?,?,?)')
           .bind(loser.id, 'pvp', winner.name, 0, 'PvP loss vs ' + winner.name).run();
         return json({ winner: await getFighter(env, winner.id), loser: await getFighter(env, loser.id) });
+      }
+
+      if (path === '/accounts' && request.method === 'POST') {
+        const b = await request.json();
+        const username = typeof b.username === 'string' ? b.username : '';
+        const passHash = typeof b.passHash === 'string' ? b.passHash : '';
+        if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) return json({ error: 'username must be 3-20 characters of letters, digits or underscore' }, 400);
+        if (passHash.length < 6) return json({ error: 'passHash must be at least 6 characters' }, 400);
+        const existing = await env.DB.prepare('SELECT username FROM accounts WHERE username = ? COLLATE NOCASE').bind(username).first();
+        if (existing) return json({ error: 'Username taken' }, 409);
+        await env.DB.prepare('INSERT INTO accounts (username, pass_hash, created_at) VALUES (?,?,?)')
+          .bind(username, passHash, new Date().toISOString()).run();
+        return json({ username }, 201);
+      }
+      if (path === '/accounts/login' && request.method === 'POST') {
+        const b = await request.json();
+        const username = typeof b.username === 'string' ? b.username : '';
+        const passHash = typeof b.passHash === 'string' ? b.passHash : '';
+        const row = await env.DB.prepare('SELECT username, pass_hash FROM accounts WHERE username = ? COLLATE NOCASE').bind(username).first();
+        if (row && row.pass_hash === passHash) return json({ ok: true, username: row.username });
+        return json({ error: 'Invalid username or password' }, 401);
       }
 
       return json({ error: 'not found', path }, 404);
