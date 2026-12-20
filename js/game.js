@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '1.8.0';
+const GAME_VERSION = '1.8.1';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -942,13 +942,16 @@ $('btnSwitch').addEventListener('click', () => { state.activeId = null; unlocked
 /* Collapsing HUD: on sticky (mobile) layouts, scrolling down shrinks the
    character card to a one-line mini bar; scrolling back up restores it. */
 let hudMiniOn = false;
+let hudMiniLastToggle = 0;
 function updateHudMini() {
   const hud = $('hud'); if (!hud) return;
   let sticky = false;
   try { sticky = window.getComputedStyle(hud).position === 'sticky'; } catch (e) {}
   const y = window.scrollY || 0;
-  if (sticky && !hud.classList.contains('hidden') && y > 140 && !hudMiniOn) { hudMiniOn = true; hud.classList.add('hud-mini'); }
-  else if (hudMiniOn && (!sticky || hud.classList.contains('hidden') || y < 50)) { hudMiniOn = false; hud.classList.remove('hud-mini'); }
+  const now = Date.now();
+  if (now - hudMiniLastToggle < 180) return; // never flap mid-gesture (iOS repaint trails)
+  if (sticky && !hud.classList.contains('hidden') && y > 220 && !hudMiniOn) { hudMiniOn = true; hudMiniLastToggle = now; hud.classList.add('hud-mini'); }
+  else if (hudMiniOn && (!sticky || hud.classList.contains('hidden') || y < 40)) { hudMiniOn = false; hudMiniLastToggle = now; hud.classList.remove('hud-mini'); }
 }
 window.addEventListener('scroll', updateHudMini, { passive: true });
 $('hudMini').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
