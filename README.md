@@ -29,7 +29,7 @@ players can duel **random real players** in PvP.
   within 5 levels of each other, and fighters below level 3 can't be dueled at all
 - **Help & patch notes** — a full in-game Help tab (stats, combat math, boss/Inn/PvP rules,
   exactly what Prestige keeps vs resets) and a changelog in the Lobby; the game version
-  (currently **v1.7.0**) shows next to the Lobby title
+  (currently **v1.8.0**) shows next to the Lobby title
 - **Save export / import** — download a fighter (or board) as JSON and import it elsewhere
 
 ## Two ways to save — read this first

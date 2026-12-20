@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '1.7.0';
+const GAME_VERSION = '1.8.0';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -401,6 +401,8 @@ function showInlineLog(anchor, text) {
 function renderAll() {
   const me = active();
   renderAccount();
+  $('fabNav').classList.toggle('hidden', !me);
+  buildFabMenu();
   renderLobby();
   if (me) { allFighters().forEach(normalizeFighter); regenTurns(me); renderHud(me); renderOpponents(); renderShop(me); renderInn(me); renderClan(me); renderUpgrades(me); renderPvp(me); renderHall(); renderHistory(); }
   $('lobby').classList.toggle('hidden', Boolean(me));
@@ -414,6 +416,9 @@ function renderHud(f) {
   $('hudLevel').textContent = f.level; $('hudHp').textContent = f.hp + '/' + s.maxHp;
   $('hudGold').textContent = f.gold; $('hudFame').textContent = f.fame;
   $('hudTurns').textContent = f.turns; $('hudRating').textContent = f.rating; $('hudXp').textContent = f.xp + '/' + (f.level * 100);
+  $('hudMini').innerHTML = '<strong>' + esc(f.name) + '</strong><span>⭐ ' + f.level + '</span><span>❤️ ' + f.hp + '/' + s.maxHp + '</span><span>🪙 ' + f.gold + '</span><span>⚡ ' + f.turns + ' turns</span>' + (f.atInn ? '<span>🛡️ Inn</span>' : '');
+  $('hudHpBar').style.width = Math.max(0, Math.min(100, s.maxHp ? (f.hp / s.maxHp) * 100 : 0)) + '%';
+  $('hudXpBar').style.width = Math.max(0, Math.min(100, (f.xp / (f.level * 100)) * 100)) + '%';
   $('hudClan').classList.toggle('hidden', !f.clanName);
   if (f.clanName) $('hudClan').textContent = '[' + f.clanTag + '] ' + f.clanName;
   $('hudInn').classList.toggle('hidden', !f.atInn);
@@ -429,6 +434,7 @@ function renderHud(f) {
   if (f.buffs && f.buffs.suiteFights > 0) pills.push('<span class="pill inn">🛋️ Suite bonus: +25% (' + f.buffs.suiteFights + ' wins left)</span>');
   if (isGilded(f)) pills.push('<span class="pill legendary">✨ Gilded name</span>');
   $('hudBuffs').innerHTML = pills.join('');
+  updateHudMini();
   const gearBits = [];
   ['attack', 'strength', 'defense'].forEach(k => { const d = s[k] - f[k]; if (d) gearBits.push('+' + d + ' ' + k.toUpperCase()); });
   if (s.maxHp - f.maxHp) gearBits.push('+' + (s.maxHp - f.maxHp) + ' HP');
@@ -496,7 +502,7 @@ function renderOpponents() {
     }
     const fi = me ? fatigueInfo(me, o) : { mult: 1, count: 0 };
     const farm = fi.mult < 1 ? '<br><span class="odds-risky">🌾 Farmed ' + fi.count + '× recently — your gold/XP at ' + Math.round(fi.mult * 100) + '% (resets after 4h away)</span>' : '';
-    return '<div class="opp"><strong>' + esc(o.name) + '</strong>' + tag + '<br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span>' + odds + farm + '<br><br><button class="' + btnCls + '" data-arena="' + i + '"' + (me && me.atInn ? ' disabled title="Check out of the Inn to fight"' : '') + '>Fight (' + t + (t === 1 ? ' turn' : ' turns') + ')' + (t >= 3 ? ' ⚠️' : '') + '</button></div>';
+    return '<div class="opp' + (t === 2 ? ' tier-elite' : t === 3 ? ' tier-boss' : t >= 5 ? ' tier-raid' : '') + '"><strong>' + esc(o.name) + '</strong>' + tag + '<br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span>' + odds + farm + '<br><br><button class="' + btnCls + '" data-arena="' + i + '"' + (me && me.atInn ? ' disabled title="Check out of the Inn to fight"' : '') + '>Fight (' + t + (t === 1 ? ' turn' : ' turns') + ')' + (t >= 3 ? ' ⚠️' : '') + '</button></div>';
   }).join('');
   document.querySelectorAll('[data-arena]').forEach(b => b.addEventListener('click', () => arenaFight(Number(b.getAttribute('data-arena')))));
 }
@@ -933,6 +939,40 @@ $('btnRandomPvp').addEventListener('click', async () => {
   await runPvp(me, opp, 'random');
 });
 $('btnSwitch').addEventListener('click', () => { state.activeId = null; unlockedPins.clear(); if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+/* Collapsing HUD: on sticky (mobile) layouts, scrolling down shrinks the
+   character card to a one-line mini bar; scrolling back up restores it. */
+let hudMiniOn = false;
+function updateHudMini() {
+  const hud = $('hud'); if (!hud) return;
+  let sticky = false;
+  try { sticky = window.getComputedStyle(hud).position === 'sticky'; } catch (e) {}
+  const y = window.scrollY || 0;
+  if (sticky && !hud.classList.contains('hidden') && y > 140 && !hudMiniOn) { hudMiniOn = true; hud.classList.add('hud-mini'); }
+  else if (hudMiniOn && (!sticky || hud.classList.contains('hidden') || y < 50)) { hudMiniOn = false; hud.classList.remove('hud-mini'); }
+}
+window.addEventListener('scroll', updateHudMini, { passive: true });
+$('hudMini').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+/* Floating page menu (mobile): a 🧭 button replaces the tab bar on small
+   screens; its sheet mirrors the tabs and drives the same buttons. */
+function buildFabMenu() {
+  const list = $('fabMenuList'); if (!list) return;
+  list.innerHTML = '';
+  document.querySelectorAll('#tabs button').forEach(b => {
+    const item = document.createElement('button');
+    item.className = 'fab-menu-item' + (b.classList.contains('active') ? ' active' : '');
+    item.textContent = b.textContent;
+    item.setAttribute('data-fab-tab', b.getAttribute('data-tab'));
+    item.addEventListener('click', () => { b.click(); buildFabMenu(); closeFabMenu(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    list.appendChild(item);
+  });
+  const act = document.querySelector('#tabs button.active');
+  $('fabNavLabel').textContent = act ? act.textContent : 'Pages';
+}
+function openFabMenu() { buildFabMenu(); $('fabMenu').classList.remove('hidden'); }
+function closeFabMenu() { $('fabMenu').classList.add('hidden'); }
+$('fabNav').addEventListener('click', openFabMenu);
+$('fabMenuClose').addEventListener('click', closeFabMenu);
+$('fabMenu').addEventListener('click', e => { if (e.target === $('fabMenu')) closeFabMenu(); });
 $('btnRegister').addEventListener('click', () => doAuth(true));
 $('btnLogin').addEventListener('click', () => doAuth(false));
 $('btnLogout').addEventListener('click', () => { setSession(null); unlockedPins.clear(); toast('Logged out.'); renderAccount(); renderAll(); });

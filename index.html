@@ -24,6 +24,7 @@
 <main>
   <!-- HUD -->
   <section id="hud" class="hud hidden">
+    <div id="hudMini" class="hud-mini-bar" title="Tap to jump back to the top"></div>
     <div class="hud-main">
       <strong id="hudName">—</strong>
       <span id="hudClassFaction" class="muted"></span>
@@ -40,6 +41,8 @@
       <span>🎖️ Rating <b id="hudRating">1000</b></span>
       <span>XP <b id="hudXp">0</b></span>
     </div>
+    <div class="meter hp-meter"><div id="hudHpBar"></div></div>
+    <div class="meter xp-meter"><div id="hudXpBar"></div></div>
     <div class="stat-grid" id="hudStats"></div>
     <p id="hudBreakdown" class="muted small"></p>
     <div class="hud-actions">
@@ -71,6 +74,7 @@
     <details class="patchnotes">
       <summary>📜 Patch Notes</summary>
       <div class="muted small">
+        <p><strong>v1.8.0 — Dec 20, 2026:</strong> UI refresh + collapsing character card. On phones, once you scroll down, the sticky fighter card shrinks to a one-line mini bar (name · level · HP · gold · turns) so the lists get the screen — scroll back up to expand it, or tap the mini bar to jump to the top. Visual pass: gradient gold title, pill-style tabs with a filled gold active tab, HP and XP meter bars in the HUD, buttons with depth and press states, softer layered cards, tier-coloured edges on opponent cards (gold = elite, red = boss, purple = raid), focus glows on inputs, and smoother tab transitions. On mobile the tab bar is gone: a floating 🧭 button labelled with the current page opens a page-picker sheet instead, freeing the whole screen for content (desktop keeps the tab bar).</p>
         <p><strong>v1.7.0 — Dec 15, 2026:</strong> Accounts &amp; fighter profiles — register/log in from the Lobby; fighters you create while logged in are <strong>owned</strong> by your account and only your account can press PLAY for them. Existing unclaimed fighters can be claimed from the HUD (🏷 Claim Fighter). Every fighter now has a 👁 <strong>View</strong> button (Lobby cards and PvP rival list) opening a read-only profile: level, stats, equipped gear with enchant levels, records, fame/rating and owner.</p>
         <p><strong>v1.6.0 — Dec 15, 2026:</strong> Diminishing returns on arena farming — repeated wins against the same opponent taper its gold &amp; XP: 100% for your first 3 wins, 75% for wins 4–6, 50% for wins 7–10, 25% beyond that. Fame is never tapered, each opponent tracks separately, and a counter resets after 4 hours away from that opponent. Your current rate is shown on the opponent's card and in the fight recap.</p>
         <p><strong>v1.5.0 — Dec 15, 2026 (playtest feedback fixes):</strong> Fighter PINs (optional at creation, or via 🔒 Set PIN) gate the PLAY button; new fighters start at the Inn; PvP duels limited to within 5 levels and fighters under level 3 are protected; in-game Help tab and this changelog; confirmations on boss fights, 500g+ purchases, Prestige, clan founding and turn upgrades; boss/elite buttons restyled; Rematch button after every arena fight; win-odds estimate on every opponent; busy state while saving (no more double-spend clicks); shop grouped by slot with equipped-gear comparisons, "need X more gold" hints and sell-back at 50%; level-ups and Inn rests now heal to your true geared max HP, and equipping HP gear raises current HP too; Inn rest while checked in is now Extend Stay; bulk training ×5; training log shows XP; Ranger's promised +5 HP is real now; descriptions show on lobby cards.</p>
@@ -302,6 +306,14 @@
 <footer class="muted small center">
   ArenaScape — a fan recreation of the classic Tip.It arena RPG. Static frontend for GitHub Pages; optional Cloudflare Worker + D1 backend for shared multiplayer. <a href="https://github.com/Livenetwork-gamer/Arenascape" target="_blank" rel="noopener">GitHub repo &amp; README</a>
 </footer>
+
+<button id="fabNav" class="fab-nav hidden">🧭 <span id="fabNavLabel">Pages</span></button>
+<div id="fabMenu" class="fab-menu hidden">
+  <div class="fab-menu-card">
+    <div class="fab-menu-head"><strong>Go to…</strong><button id="fabMenuClose" class="btn ghost">✕ Close</button></div>
+    <div id="fabMenuList"></div>
+  </div>
+</div>
 
 <div id="profileModal" class="modal hidden">
   <div class="modal-card card">
