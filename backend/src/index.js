@@ -106,6 +106,18 @@ const UNBEATABLE = new Set(['Ancient Wyrm Ssyth', 'Ragnok, the Pit God']);
 const PVP_WIN_FAME = 6;
 function nowStamp() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }
 function totalWins(f) { return (f.wins | 0) + (f.pvpWins | 0); }
+async function getBan(env, kind, value) {
+  if (!value) return null;
+  const r = await env.DB.prepare('SELECT note FROM bans WHERE kind = ? AND value = ? COLLATE NOCASE').bind(kind, value).first();
+  return r ? (r.note || 'Hack detected') : null;
+}
+async function recordIp(env, fighterId, ip) {
+  if (!fighterId || !ip) return;
+  await env.DB.prepare(
+    `INSERT INTO fighter_ips (fighter_id, ip, updated_at) VALUES (?,?,datetime('now'))
+     ON CONFLICT(fighter_id) DO UPDATE SET ip = excluded.ip, updated_at = excluded.updated_at`
+  ).bind(fighterId, ip).run();
+}
 async function earnedSince(env, fighterId, since) {
   const { results } = await env.DB.prepare(
     'SELECT type, opponent FROM fights WHERE fighter_id = ? AND won = 1 AND created_at > ?'
@@ -141,6 +153,15 @@ export default {
     const path = url.pathname.replace(/\/$/, '') || '/';
     try {
       if (path === '/health') return json({ ok: true, game: 'ArenaScape' });
+      const clientIp = request.headers.get('CF-Connecting-IP') || '';
+      if (clientIp && path !== '/banned') {
+        const ipBan = await getBan(env, 'ip', clientIp);
+        if (ipBan) return json({ error: ipBan }, 403);
+      }
+      if (path === '/banned' && request.method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT fighter_id, name, owner, fame, wins, losses, prestige, level, reason, banned_at FROM banned_players ORDER BY banned_at DESC').all();
+        return json(results || []);
+      }
 
       if (path === '/fighters' && request.method === 'GET') {
         const { results } = await env.DB.prepare('SELECT * FROM fighters ORDER BY rating DESC, fame DESC').all();
@@ -149,6 +170,8 @@ export default {
       if (path === '/fighters' && request.method === 'POST') {
         const body = await request.json();
         if (!body.name) return json({ error: 'name is required' }, 400);
+        const nameBan = await getBan(env, 'name', body.name);
+        if (nameBan) return json({ error: nameBan }, 403);
         if (!body.id) body.id = 'f_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         if (body.rating == null) body.rating = 1000;
         // New fighters start clean: no pre-loaded records.
@@ -156,7 +179,9 @@ export default {
         body.wins = Math.min(body.wins | 0, 2);
         body.pvpWins = Math.min(body.pvpWins | 0, 2);
         body._srv = { fame: body.fame, wins: totalWins(body), at: nowStamp() };
-        return json(await upsertFighter(env, body), 201);
+        const createdFighter = await upsertFighter(env, body);
+        await recordIp(env, createdFighter.id, clientIp);
+        return json(createdFighter, 201);
       }
       const m = path.match(/^\/fighters\/(.+)$/);
       if (m && request.method === 'GET') {
@@ -173,7 +198,9 @@ export default {
           body.wins = Math.min(body.wins | 0, 2);
           body.pvpWins = Math.min(body.pvpWins | 0, 2);
           body._srv = { fame: body.fame, wins: totalWins(body), at: nowStamp() };
-          return json(await upsertFighter(env, body));
+          const putCreated = await upsertFighter(env, body);
+          await recordIp(env, putCreated.id, clientIp);
+          return json(putCreated);
         }
         const wm = stored._srv;
         if (wm && typeof wm.fame === 'number' && typeof wm.wins === 'number' && wm.at) {
@@ -187,12 +214,16 @@ export default {
           // The watermark advances ONLY by what the log proves was earned,
           // so the small tolerance above can never compound save over save.
           body._srv = { fame: wm.fame + earned.fame, wins: wm.wins + earned.wins, at: nowStamp() };
-          return json(await upsertFighter(env, body));
+          const wmSaved = await upsertFighter(env, body);
+          await recordIp(env, wmSaved.id, clientIp);
+          return json(wmSaved);
         }
         // First save after the guard shipped: grandfather the stored record
         // as the verified baseline.
         body._srv = { fame: body.fame | 0, wins: totalWins(body), at: nowStamp() };
-        return json(await upsertFighter(env, body));
+        const putSaved = await upsertFighter(env, body);
+        await recordIp(env, putSaved.id, clientIp);
+        return json(putSaved);
       }
 
       if (path === '/fights' && request.method === 'POST') {
@@ -209,6 +240,7 @@ export default {
         }
         await env.DB.prepare('INSERT INTO fights (fighter_id,type,opponent,won,text) VALUES (?,?,?,?,?)')
           .bind(b.fighterId, b.type || 'arena', b.opponent || '', b.won ? 1 : 0, b.text || '').run();
+        await recordIp(env, b.fighterId, clientIp);
         return json({ ok: true }, 201);
       }
 
@@ -260,6 +292,8 @@ export default {
         const b = await request.json();
         const username = typeof b.username === 'string' ? b.username : '';
         const passHash = typeof b.passHash === 'string' ? b.passHash : '';
+        const userBan = await getBan(env, 'username', username);
+        if (userBan) return json({ error: userBan }, 403);
         if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) return json({ error: 'username must be 3-20 characters of letters, digits or underscore' }, 400);
         if (passHash.length < 6) return json({ error: 'passHash must be at least 6 characters' }, 400);
         const existing = await env.DB.prepare('SELECT username FROM accounts WHERE username = ? COLLATE NOCASE').bind(username).first();

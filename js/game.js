@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '1.8.3';
+const GAME_VERSION = '1.8.4';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -239,7 +239,12 @@ function simulateFight(attacker, defender, defenderIsPlayer) {
 /* ---------------- Persistence: local vs remote ---------------- */
 async function api(path, opts) {
   const res = await fetch(CONFIG.API_BASE_URL.replace(/\/$/, '') + path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
-  if (!res.ok) throw new Error('API ' + res.status);
+  if (!res.ok) {
+    let msg = 'API ' + res.status;
+    try { const data = await res.json(); if (data && data.error) msg = data.error; } catch (e) {}
+    const err = new Error(msg); err.status = res.status; err.serverError = true;
+    throw err;
+  }
   return res.status === 204 ? null : res.json();
 }
 function setConn(mode, text) {
@@ -332,7 +337,10 @@ async function createFighterFlow(name, charClass, faction, description, makeActi
       const created = await api('/fighters', { method: 'POST', body: JSON.stringify(f) });
       if (created && created.id) f.id = created.id;
       await refreshRemote();
-    } catch (e) { toast('Server create failed (' + e.message + ') — saved locally instead.'); remoteMode = false; setConn('error', '● Server unreachable — fell back to local save'); }
+    } catch (e) {
+      if (e.serverError) { await noticeAsync(e.message); return null; }
+      toast('Server create failed (' + e.message + ') — saved locally instead.'); remoteMode = false; setConn('error', '● Server unreachable — fell back to local save');
+    }
   }
   if (!remoteMode) { state.fighters.push(f); }
   if (makeActive) state.activeId = f.id;
@@ -796,12 +804,14 @@ $('createForm').addEventListener('submit', async e => {
   const pin = String(fd.get('pin') || '').trim();
   if (pin && !/^\d{4,6}$/.test(pin)) { toast('PIN must be 4–6 digits (or leave it empty).'); return; }
   const f = await createFighterFlow(fd.get('name'), fd.get('charClass'), fd.get('faction'), fd.get('description'), true, pin);
+  if (!f) return;
   toast('Welcome to the arena, ' + f.name + '! You start safe at the Red Dragon Inn — check out when you are ready to fight.');
   e.target.reset(); fillSelects(); renderAll();
 });
 $('addRivalForm').addEventListener('submit', async e => {
   e.preventDefault(); const fd = new FormData(e.target);
   const f = await createFighterFlow(fd.get('name'), fd.get('charClass'), fd.get('faction'), '', false);
+  if (!f) return;
   toast('Added fighter profile: ' + f.name); e.target.reset(); fillSelects(); renderAll();
 });
 $('clanForm').addEventListener('submit', async e => {
@@ -1004,6 +1014,7 @@ function showGameModal(message, opts = {}) {
     inp.type = opts.password ? 'password' : 'text';
     inp.placeholder = opts.placeholder || '';
     $('btnConfirmYes').textContent = opts.yesLabel || (confirmIsInput ? 'OK' : 'Confirm');
+    $('btnConfirmNo').classList.toggle('hidden', Boolean(opts.hideCancel));
     $('confirmModal').classList.remove('hidden');
     if (confirmIsInput) setTimeout(() => { try { inp.focus(); } catch (e) {} }, 30);
   });
@@ -1013,6 +1024,7 @@ function settleGameModal(value) {
   if (confirmResolver) { const r = confirmResolver; confirmResolver = null; r(value); }
 }
 function confirmAsync(message, yesLabel) { return showGameModal(message, { yesLabel }).then(v => v === true); }
+function noticeAsync(message) { return showGameModal(message, { yesLabel: 'OK', hideCancel: true }).then(() => {}); }
 function promptAsync(message, opts = {}) { return showGameModal(message, Object.assign({ input: true }, opts)); }
 $('btnConfirmYes').addEventListener('click', () => settleGameModal(confirmIsInput ? $('confirmInput').value : true));
 $('btnConfirmNo').addEventListener('click', () => settleGameModal(confirmIsInput ? null : false));

@@ -56,3 +56,37 @@ CREATE TABLE IF NOT EXISTS accounts (
   pass_hash  TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+-- Ban enforcement (v1.8.4): kind is 'name' | 'username' | 'ip'; the note is
+-- the message shown to the banned player (e.g. 'Hack detected').
+CREATE TABLE IF NOT EXISTS bans (
+  kind       TEXT NOT NULL,
+  value      TEXT NOT NULL,
+  note       TEXT NOT NULL DEFAULT 'Hack detected',
+  created_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY (kind, value)
+);
+
+-- The banned-players chart: who was banned, their final record, and why.
+-- The live fighter row is deleted; this archive is what remains.
+CREATE TABLE IF NOT EXISTS banned_players (
+  fighter_id TEXT,
+  name       TEXT NOT NULL,
+  owner      TEXT,
+  fame       INTEGER DEFAULT 0,
+  wins       INTEGER DEFAULT 0,
+  losses     INTEGER DEFAULT 0,
+  prestige   INTEGER DEFAULT 0,
+  level      INTEGER DEFAULT 0,
+  reason     TEXT NOT NULL,
+  snapshot   TEXT DEFAULT '{}',
+  banned_at  TEXT DEFAULT (datetime('now'))
+);
+
+-- Last-seen connection per fighter, so a ban can target an IP once a
+-- returning player touches the game.
+CREATE TABLE IF NOT EXISTS fighter_ips (
+  fighter_id TEXT PRIMARY KEY,
+  ip         TEXT NOT NULL,
+  updated_at TEXT DEFAULT (datetime('now'))
+);
