@@ -41,6 +41,9 @@ body.is-busy .btn{opacity:.55;pointer-events:none}
 .modal.hidden{display:none}
 .modal-card{max-width:560px;width:100%;position:relative;margin-top:24px}
 .modal-x{position:absolute;top:10px;right:10px}
+#confirmText{white-space:pre-wrap;line-height:1.5}
+#confirmInput{background:var(--card2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:10px 12px;min-height:44px;font-size:16px;width:100%;margin-bottom:12px}
+#confirmModal .modal-card{max-width:440px}
 .account-box input{background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;min-height:44px;font-size:16px}
 .fab-nav{display:none}
 .fab-menu{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:56;display:flex;align-items:flex-end;justify-content:center}

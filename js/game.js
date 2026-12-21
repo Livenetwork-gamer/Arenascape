@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '1.8.1';
+const GAME_VERSION = '1.8.2';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -470,10 +470,10 @@ function viewFighter(id) {
 function renderLobby() {
   const list = allFighters();
   $('fighterList').innerHTML = list.length ? list.map(f => fighterCard(f, true)).join('') : '<p class="muted">No fighters yet — create your first one below.</p>';
-  document.querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', async () => {
     const f = list.find(x => x.id === b.getAttribute('data-play')); if (!f) return;
     if (f.pinHash && !unlockedPins.has(f.id)) {
-      const entered = window.prompt('🔒 This fighter is PIN-protected. Enter the PIN for ' + f.name + ':');
+      const entered = await promptAsync('🔒 This fighter is PIN-protected. Enter the PIN for ' + f.name + ':', { password: true, placeholder: 'PIN' });
       if (entered === null) return;
       if (pinHash(String(entered).trim()) !== f.pinHash) { toast('Wrong PIN — ' + f.name + ' stays locked.'); return; }
       unlockedPins.add(f.id);
@@ -632,7 +632,7 @@ async function arenaFight(idx) {
   if (me.hp <= 0) { toast('You are knocked out — rest at the Red Dragon Inn first.'); return; }
   const opp = OPPONENTS[idx];
   const t = opp.turns || 1;
-  if (t >= 2 && !window.confirm('Fight ' + opp.name + '? This costs ' + t + ' turns.\n' + opp.name + ': Lvl ' + opp.level + ' · HP ' + opp.hp + ' · ATK ' + opp.attack + ' / STR ' + opp.strength + ' / DEF ' + opp.defense + '.')) return;
+  if (t >= 2 && !await confirmAsync('Fight ' + opp.name + '? This costs ' + t + ' turns.\n' + opp.name + ': Lvl ' + opp.level + ' · HP ' + opp.hp + ' · ATK ' + opp.attack + ' / STR ' + opp.strength + ' / DEF ' + opp.defense + '.', 'Fight')) return;
   const lvlBefore = me.level;
   if (!spendTurns(me, t)) { renderAll(); return; }
   const r = simulateFight(me, opp, false);
@@ -680,7 +680,7 @@ async function buyItem(id) {
   if (busy) return;
   const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
   if (me.gold < item.price) { toast('Not enough gold — you need ' + (item.price - me.gold) + ' more.'); return; }
-  if (item.price >= 500 && !window.confirm('Buy ' + item.name + ' for ' + item.price + ' gold?')) return;
+  if (item.price >= 500 && !await confirmAsync('Buy ' + item.name + ' for ' + item.price + ' gold?', 'Buy')) return;
   me.gold -= item.price; me.inventory.push(id); toast('Bought ' + item.name + ' — equip it from your Inventory below.');
   await persistFighter(me); renderAll();
 }
@@ -698,7 +698,7 @@ async function sellItem(id) {
   normalizeFighter(me);
   const value = Math.floor(item.price / 2);
   const ench = (me.enchants && me.enchants[id]) || 0;
-  if (!window.confirm('Sell ' + item.name + ' for ' + value + ' gold?' + (ench ? ' Its +' + ench + ' enchantment will be lost.' : ''))) return;
+  if (!await confirmAsync('Sell ' + item.name + ' for ' + value + ' gold?' + (ench ? ' Its +' + ench + ' enchantment will be lost.' : ''), 'Sell')) return;
   if (me.equipped && me.equipped[item.slot] === id) delete me.equipped[item.slot];
   me.inventory = (me.inventory || []).filter(x => x !== id);
   if (me.enchants) delete me.enchants[id];
@@ -791,7 +791,7 @@ $('createForm').addEventListener('submit', async e => {
   e.preventDefault(); const fd = new FormData(e.target);
   const name = String(fd.get('name') || '').trim();
   if (name && allFighters().some(f => f.name.toLowerCase() === name.toLowerCase())) {
-    if (!window.confirm('A fighter named “' + name + '” already exists on this board. Create another with the same name?')) return;
+    if (!await confirmAsync('A fighter named “' + name + '” already exists on this board. Create another with the same name?', 'Create')) return;
   }
   const pin = String(fd.get('pin') || '').trim();
   if (pin && !/^\d{4,6}$/.test(pin)) { toast('PIN must be 4–6 digits (or leave it empty).'); return; }
@@ -809,7 +809,7 @@ $('clanForm').addEventListener('submit', async e => {
   if (me.gold < 200) { toast('Founding a clan costs 200 gold — you have ' + me.gold + '.'); return; }
   const fd = new FormData(e.target);
   const tag = String(fd.get('clanTag')).toUpperCase();
-  if (!window.confirm('Found clan “' + fd.get('clanName') + '” [' + tag + '] for 200 gold? The name and tag are permanent.')) return;
+  if (!await confirmAsync('Found clan “' + fd.get('clanName') + '” [' + tag + '] for 200 gold? The name and tag are permanent.', 'Found Clan')) return;
   me.gold -= 200; me.clanName = fd.get('clanName'); me.clanTag = tag;
   toast('Clan founded: [' + me.clanTag + '] ' + me.clanName);
   await persistFighter(me); renderAll();
@@ -853,7 +853,7 @@ $('btnTurnCap').addEventListener('click', async () => {
   if ((me.turnCapBonus || 0) >= 8) { toast('Max turns already maxed at ' + maxTurnsFor(me) + '.'); return; }
   const cost = turnCapCost(me);
   if (me.gold < cost) { toast('Not enough gold — +1 max turn costs ' + cost + 'g.'); return; }
-  if (!window.confirm('Buy +1 max turn (permanent) for ' + cost + ' gold? Your turn cap becomes ' + (maxTurnsFor(me) + 1) + '.')) return;
+  if (!await confirmAsync('Buy +1 max turn (permanent) for ' + cost + ' gold? Your turn cap becomes ' + (maxTurnsFor(me) + 1) + '.', 'Buy')) return;
   me.gold -= cost; me.turnCapBonus = (me.turnCapBonus || 0) + 1;
   toast('Max turns up! You can now hold ' + maxTurnsFor(me) + ' turns.');
   await persistFighter(me); renderAll();
@@ -907,7 +907,7 @@ document.querySelectorAll('[data-use-consumable]').forEach(b => b.addEventListen
 $('btnPrestige').addEventListener('click', async () => {
   const me = active(); if (!me) return; normalizeFighter(me);
   if (me.level < 10) { toast('Reach level 10 to prestige.'); return; }
-  if (!window.confirm('Prestige ' + me.name + '?\n\nRESETS: level → 1, XP → 0, Attack / Strength / Defense / HP → class base values.\nKEEPS: gold, gear & enchantments, clan, fame, rating, PvP record, turn upgrades, consumables.\nREWARD: a permanent +10% gold & XP bonus that stacks with every prestige.')) return;
+  if (!await confirmAsync('Prestige ' + me.name + '?\n\nRESETS: level → 1, XP → 0, Attack / Strength / Defense / HP → class base values.\nKEEPS: gold, gear & enchantments, clan, fame, rating, PvP record, turn upgrades, consumables.\nREWARD: a permanent +10% gold & XP bonus that stacks with every prestige.', 'Prestige')) return;
   const cls = classById(me.charClass); const b = cls.bonus || {};
   me.prestige = (me.prestige || 0) + 1;
   me.level = 1; me.xp = 0;
@@ -982,21 +982,52 @@ $('btnLogout').addEventListener('click', () => { setSession(null); unlockedPins.
 $('btnClaim').addEventListener('click', async () => {
   const me = active(); if (!me || !sessionUser) return; normalizeFighter(me);
   if (me.owner) { toast('Already owned by ' + me.owner + '.'); return; }
-  if (!window.confirm('Claim ' + me.name + ' as yours? Only the account "' + sessionUser + '" will be able to press PLAY for this fighter afterwards.')) return;
+  if (!await confirmAsync('Claim ' + me.name + ' as yours? Only the account "' + sessionUser + '" will be able to press PLAY for this fighter afterwards.', 'Claim')) return;
   me.owner = sessionUser;
   toast('🏷 ' + me.name + ' is now owned by ' + sessionUser + '.');
   await persistFighter(me); renderAll();
 });
+/* In-page confirm/prompt modal. Native window.confirm()/prompt() are
+   auto-dismissed by automated browsers (which silently cancels the action),
+   so EVERY confirmation and PIN entry in the game goes through this modal
+   with regular buttons instead. */
+let confirmResolver = null;
+let confirmIsInput = false;
+function showGameModal(message, opts = {}) {
+  return new Promise(resolve => {
+    confirmResolver = resolve;
+    confirmIsInput = Boolean(opts.input);
+    $('confirmText').textContent = message;
+    const inp = $('confirmInput');
+    inp.classList.toggle('hidden', !confirmIsInput);
+    inp.value = '';
+    inp.type = opts.password ? 'password' : 'text';
+    inp.placeholder = opts.placeholder || '';
+    $('btnConfirmYes').textContent = opts.yesLabel || (confirmIsInput ? 'OK' : 'Confirm');
+    $('confirmModal').classList.remove('hidden');
+    if (confirmIsInput) setTimeout(() => { try { inp.focus(); } catch (e) {} }, 30);
+  });
+}
+function settleGameModal(value) {
+  $('confirmModal').classList.add('hidden');
+  if (confirmResolver) { const r = confirmResolver; confirmResolver = null; r(value); }
+}
+function confirmAsync(message, yesLabel) { return showGameModal(message, { yesLabel }).then(v => v === true); }
+function promptAsync(message, opts = {}) { return showGameModal(message, Object.assign({ input: true }, opts)); }
+$('btnConfirmYes').addEventListener('click', () => settleGameModal(confirmIsInput ? $('confirmInput').value : true));
+$('btnConfirmNo').addEventListener('click', () => settleGameModal(confirmIsInput ? null : false));
+$('confirmModal').addEventListener('click', e => { if (e.target === $('confirmModal')) settleGameModal(confirmIsInput ? null : false); });
+$('confirmInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('btnConfirmYes').click(); } if (e.key === 'Escape') $('btnConfirmNo').click(); });
 $('btnCloseProfile').addEventListener('click', () => $('profileModal').classList.add('hidden'));
 $('profileModal').addEventListener('click', e => { if (e.target === $('profileModal')) $('profileModal').classList.add('hidden'); });
 $('btnPin').addEventListener('click', async () => {
   const me = active(); if (!me) return; normalizeFighter(me);
   if (me.pinHash) {
-    const cur = window.prompt('Enter ' + me.name + '’s current PIN:');
+    const cur = await promptAsync('Enter ' + me.name + '’s current PIN:', { password: true, placeholder: 'Current PIN' });
     if (cur === null) return;
     if (pinHash(String(cur).trim()) !== me.pinHash) { toast('Wrong current PIN.'); return; }
   }
-  const next = window.prompt('Set a new PIN for ' + me.name + ' (4–6 digits). Leave empty to remove PIN protection:');
+  const next = await promptAsync('Set a new PIN for ' + me.name + ' (4–6 digits). Leave empty to remove PIN protection:', { password: true, placeholder: 'New PIN (or empty)' });
   if (next === null) return;
   const p = String(next).trim();
   if (p && !/^\d{4,6}$/.test(p)) { toast('PIN must be 4–6 digits.'); return; }

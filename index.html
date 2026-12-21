@@ -74,6 +74,7 @@
     <details class="patchnotes">
       <summary>📜 Patch Notes</summary>
       <div class="muted small">
+        <p><strong>v1.8.2 — Dec 20, 2026:</strong> Confirmations rebuilt — the game no longer uses native browser confirm()/prompt() popups anywhere (some browsers and automated players auto-dismiss those, which silently cancelled the action). Selling, big purchases, boss fights, Prestige, clan founding, turn upgrades, claiming, duplicate names, and PIN entry now all use an in-page modal with real buttons. Same prompts, same wording — they just always work.</p>
         <p><strong>v1.8.1 — Dec 20, 2026:</strong> Bug fix — removed the iOS Safari scroll "ghosting" (doubled/smeared text while scrolling) introduced by the v1.8.0 visual pass: tab transitions are opacity-only now, hover effects no longer move elements, the sticky HUD and floating button sit on their own compositing layers, and the mini-HUD toggle can no longer flap mid-scroll.</p>
         <p><strong>v1.8.0 — Dec 20, 2026:</strong> UI refresh + collapsing character card. On phones, once you scroll down, the sticky fighter card shrinks to a one-line mini bar (name · level · HP · gold · turns) so the lists get the screen — scroll back up to expand it, or tap the mini bar to jump to the top. Visual pass: gradient gold title, pill-style tabs with a filled gold active tab, HP and XP meter bars in the HUD, buttons with depth and press states, softer layered cards, tier-coloured edges on opponent cards (gold = elite, red = boss, purple = raid), focus glows on inputs, and smoother tab transitions. On mobile the tab bar is gone: a floating 🧭 button labelled with the current page opens a page-picker sheet instead, freeing the whole screen for content (desktop keeps the tab bar).</p>
         <p><strong>v1.7.0 — Dec 15, 2026:</strong> Accounts &amp; fighter profiles — register/log in from the Lobby; fighters you create while logged in are <strong>owned</strong> by your account and only your account can press PLAY for them. Existing unclaimed fighters can be claimed from the HUD (🏷 Claim Fighter). Every fighter now has a 👁 <strong>View</strong> button (Lobby cards and PvP rival list) opening a read-only profile: level, stats, equipped gear with enchant levels, records, fame/rating and owner.</p>
@@ -313,6 +314,17 @@
   <div class="fab-menu-card">
     <div class="fab-menu-head"><strong>Go to…</strong><button id="fabMenuClose" class="btn ghost">✕ Close</button></div>
     <div id="fabMenuList"></div>
+  </div>
+</div>
+
+<div id="confirmModal" class="modal hidden">
+  <div class="modal-card card">
+    <p id="confirmText"></p>
+    <input id="confirmInput" class="hidden" maxlength="24" autocomplete="off">
+    <div class="row wrap">
+      <button id="btnConfirmYes" class="btn primary">Confirm</button>
+      <button id="btnConfirmNo" class="btn ghost">Cancel</button>
+    </div>
   </div>
 </div>
 
