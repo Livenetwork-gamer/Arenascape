@@ -74,6 +74,7 @@
     <details class="patchnotes">
       <summary>📜 Patch Notes</summary>
       <div class="muted small">
+        <p><strong>v1.8.3 — Dec 21, 2026:</strong> Fair-play update — the server now verifies every fighter's fame and win totals against the fights actually recorded in the arena log, so results can't be forged: new fighters start clean, saves that claim more than the log proves are rejected, "wins" against the raid bosses (designed to be unbeatable) are refused, and fights are rate-limited per fighter. Also removed the JSON save import — with a shared server board, fighters are created in the Lobby. Export is unchanged.</p>
         <p><strong>v1.8.2 — Dec 20, 2026:</strong> Confirmations rebuilt — the game no longer uses native browser confirm()/prompt() popups anywhere (some browsers and automated players auto-dismiss those, which silently cancelled the action). Selling, big purchases, boss fights, Prestige, clan founding, turn upgrades, claiming, duplicate names, and PIN entry now all use an in-page modal with real buttons. Same prompts, same wording — they just always work.</p>
         <p><strong>v1.8.1 — Dec 20, 2026:</strong> Bug fix — removed the iOS Safari scroll "ghosting" (doubled/smeared text while scrolling) introduced by the v1.8.0 visual pass: tab transitions are opacity-only now, hover effects no longer move elements, the sticky HUD and floating button sit on their own compositing layers, and the mini-HUD toggle can no longer flap mid-scroll.</p>
         <p><strong>v1.8.0 — Dec 20, 2026:</strong> UI refresh + collapsing character card. On phones, once you scroll down, the sticky fighter card shrinks to a one-line mini bar (name · level · HP · gold · turns) so the lists get the screen — scroll back up to expand it, or tap the mini bar to jump to the top. Visual pass: gradient gold title, pill-style tabs with a filled gold active tab, HP and XP meter bars in the HUD, buttons with depth and press states, softer layered cards, tier-coloured edges on opponent cards (gold = elite, red = boss, purple = raid), focus glows on inputs, and smoother tab transitions. On mobile the tab bar is gone: a floating 🧭 button labelled with the current page opens a page-picker sheet instead, freeing the whole screen for content (desktop keeps the tab bar).</p>
@@ -89,9 +90,6 @@
     </details>
     <div id="fighterList" class="fighter-list"></div>
     <div class="row wrap">
-      <label class="btn ghost file-btn">Import Save (JSON)
-        <input type="file" id="importFile" accept="application/json,.json" hidden>
-      </label>
       <button id="btnRefreshRemote" class="btn ghost hidden">↻ Refresh from Server</button>
     </div>
     <hr>

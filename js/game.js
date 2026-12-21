@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '1.8.2';
+const GAME_VERSION = '1.8.3';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -1041,19 +1041,5 @@ $('btnExportOne').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify({ fighters: [me], history: state.history }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'arenascape-' + me.name.replace(/\s+/g, '-').toLowerCase() + '.json'; a.click(); URL.revokeObjectURL(a.href);
 });
-$('importFile').addEventListener('change', e => {
-  const file = e.target.files[0]; if (!file) return;
-  file.text().then(txt => {
-    try {
-      const data = JSON.parse(txt);
-      const incoming = Array.isArray(data) ? data : (data.fighters || [data]);
-      let added = 0;
-      incoming.forEach(f => { if (f && f.name && !state.fighters.some(x => x.id === f.id)) { state.fighters.push(f); added++; } });
-      saveLocal(); toast('Imported ' + added + ' fighter(s). Note: imports are local — in remote mode, create fighters on the server to share them.');
-      renderAll();
-    } catch (err) { toast('That file is not a valid ArenaScape save.'); }
-  });
-});
-
 /* Boot */
 (async function boot() { const vt = $('versionTag'); if (vt) vt.textContent = 'v' + GAME_VERSION; fillSelects(); await initRemote(); renderAll(); })();

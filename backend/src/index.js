@@ -89,6 +89,34 @@ function eloCalc(a, b, aWon) {
   const expected = 1 / (1 + Math.pow(10, (b - a) / 400));
   return Math.round(a + 32 * ((aWon ? 1 : 0) - expected));
 }
+// --- Anti-forgery guards (v1.8.3) ---
+// Arena combat is simulated in the browser, so the server verifies that a
+// fighter's fame/wins never outgrow the fights actually recorded in the
+// log. Each accepted save stamps a watermark (extra._srv) with the fame /
+// total wins the server has verified and when; a later save may only add
+// what fights logged since that watermark could have earned.
+const ARENA_FAME = {
+  'Pit-Rat Pell': 5, 'Brawlin’ Bram': 8, 'Sister Needle': 12, 'Captain Rook': 18,
+  'The Pale Duelist': 25, 'Og the Mountain': 35, 'Lady Vex': 50, 'The Arena Champion': 90,
+  'Ironjaw Ogre': 40, 'Thornback Mauler': 65, 'Storm Herald Kael': 100,
+  'Dread Knight Morvain': 163, 'Ancient Wyrm Ssyth': 625, 'Ragnok, the Pit God': 1019
+};
+// Designed as unbeatable walls — a recorded "win" against either is forged.
+const UNBEATABLE = new Set(['Ancient Wyrm Ssyth', 'Ragnok, the Pit God']);
+const PVP_WIN_FAME = 6;
+function nowStamp() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }
+function totalWins(f) { return (f.wins | 0) + (f.pvpWins | 0); }
+async function earnedSince(env, fighterId, since) {
+  const { results } = await env.DB.prepare(
+    'SELECT type, opponent FROM fights WHERE fighter_id = ? AND won = 1 AND created_at > ?'
+  ).bind(fighterId, since).all();
+  let fame = 0, wins = 0;
+  for (const r of results || []) {
+    wins += 1;
+    fame += r.type === 'pvp' ? PVP_WIN_FAME : (ARENA_FAME[r.opponent] || 0);
+  }
+  return { fame, wins };
+}
 // Random matchmaking: eligible = not the requester, not resting at the Inn,
 // HP > 0. Prefer fighters near the requester's level/rating: sort by
 // closeness, take the nearer half, then pick randomly inside that pool so
@@ -123,6 +151,11 @@ export default {
         if (!body.name) return json({ error: 'name is required' }, 400);
         if (!body.id) body.id = 'f_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         if (body.rating == null) body.rating = 1000;
+        // New fighters start clean: no pre-loaded records.
+        body.fame = Math.min(body.fame | 0, 25);
+        body.wins = Math.min(body.wins | 0, 2);
+        body.pvpWins = Math.min(body.pvpWins | 0, 2);
+        body._srv = { fame: body.fame, wins: totalWins(body), at: nowStamp() };
         return json(await upsertFighter(env, body), 201);
       }
       const m = path.match(/^\/fighters\/(.+)$/);
@@ -133,12 +166,47 @@ export default {
       if (m && request.method === 'PUT') {
         const body = await request.json();
         body.id = decodeURIComponent(m[1]);
+        const stored = await getFighter(env, body.id);
+        if (!stored) {
+          // PUT-create follows the same clean-start rules as POST.
+          body.fame = Math.min(body.fame | 0, 25);
+          body.wins = Math.min(body.wins | 0, 2);
+          body.pvpWins = Math.min(body.pvpWins | 0, 2);
+          body._srv = { fame: body.fame, wins: totalWins(body), at: nowStamp() };
+          return json(await upsertFighter(env, body));
+        }
+        const wm = stored._srv;
+        if (wm && typeof wm.fame === 'number' && typeof wm.wins === 'number' && wm.at) {
+          const earned = await earnedSince(env, body.id, wm.at);
+          if (totalWins(body) > wm.wins + earned.wins + 2) {
+            return json({ error: 'Save rejected: win total exceeds fights recorded on the server.' }, 409);
+          }
+          if ((body.fame | 0) > wm.fame + earned.fame + 25) {
+            return json({ error: 'Save rejected: fame exceeds what recorded fights could have earned.' }, 409);
+          }
+          // The watermark advances ONLY by what the log proves was earned,
+          // so the small tolerance above can never compound save over save.
+          body._srv = { fame: wm.fame + earned.fame, wins: wm.wins + earned.wins, at: nowStamp() };
+          return json(await upsertFighter(env, body));
+        }
+        // First save after the guard shipped: grandfather the stored record
+        // as the verified baseline.
+        body._srv = { fame: body.fame | 0, wins: totalWins(body), at: nowStamp() };
         return json(await upsertFighter(env, body));
       }
 
       if (path === '/fights' && request.method === 'POST') {
         const b = await request.json();
         if (!b.fighterId) return json({ error: 'fighterId is required' }, 400);
+        const fighter = await getFighter(env, b.fighterId);
+        if (!fighter) return json({ error: 'fighter not found' }, 404);
+        const last = await env.DB.prepare('SELECT created_at FROM fights WHERE fighter_id = ? ORDER BY id DESC LIMIT 1').bind(b.fighterId).first();
+        if (last && Date.now() - Date.parse(String(last.created_at).replace(' ', 'T') + 'Z') < 1000) {
+          return json({ error: 'Too fast: fights are limited to one per second per fighter.' }, 429);
+        }
+        if ((b.type || 'arena') === 'arena' && b.won && UNBEATABLE.has(b.opponent || '')) {
+          return json({ error: 'Result rejected: that opponent cannot be beaten.' }, 403);
+        }
         await env.DB.prepare('INSERT INTO fights (fighter_id,type,opponent,won,text) VALUES (?,?,?,?,?)')
           .bind(b.fighterId, b.type || 'arena', b.opponent || '', b.won ? 1 : 0, b.text || '').run();
         return json({ ok: true }, 201);
