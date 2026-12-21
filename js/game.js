@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '2.0.0';
+const GAME_VERSION = '2.0.1';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -287,6 +287,36 @@ function setSession(u) {
   sessionUser = u;
   try { if (u) localStorage.setItem('arenascape_session_user', u); else localStorage.removeItem('arenascape_session_user'); } catch (e) {}
 }
+/* Auto-link (v2.0.1): there is no manual claim step anymore. Whenever a
+   player is logged in, this device's own fighters whose server record is
+   still ownerless are linked to the account automatically and silently,
+   via the normal PUT save, before the Lobby renders. A failed link save
+   never breaks boot or login: the fighter stays visible in the Lobby
+   (see lobbyFighters) and the link is retried on the next login/reload. */
+let autoLinkRunning = false;
+async function autoLinkFighters() {
+  if (!remoteMode || !sessionUser || autoLinkRunning) return;
+  autoLinkRunning = true;
+  try {
+    let linked = 0;
+    for (const local of state.fighters) {
+      const srv = remoteFightersCache.find(f => f.id === local.id);
+      if (!srv || srv.owner) continue;
+      srv.owner = sessionUser;
+      try {
+        await api('/fighters/' + encodeURIComponent(srv.id), { method: 'PUT', body: JSON.stringify(srv) });
+        local.owner = sessionUser;
+        linked++;
+      } catch (e) { srv.owner = null; /* leave unlinked — retried next login/reload */ }
+    }
+    if (linked) {
+      saveLocal();
+      toast('🏷 ' + linked + (linked === 1 ? ' fighter' : ' fighters') + ' on this device linked to your account (' + sessionUser + ').');
+      await refreshRemote();
+    }
+  } catch (e) { /* auto-link must never break boot or login */ }
+  finally { autoLinkRunning = false; }
+}
 async function hashPassword(username, password) {
   const s = 'arenascape:' + String(username).toLowerCase() + ':' + String(password);
   try {
@@ -307,8 +337,8 @@ async function accountCall(path, body) {
 function renderAccount() {
   const logged = Boolean(sessionUser);
   $('accountStatus').innerHTML = logged
-    ? 'Logged in as <strong>' + esc(sessionUser) + '</strong> — fighters you create are owned by your account, and only you can press PLAY for them.'
-    : (remoteMode ? 'Not logged in. Register or log in to own fighters: only the owner account can press PLAY for an owned fighter. Fighter profiles are private — view them from the Hall of Fame, or scout fighters you have dueled in PvP.' : 'Accounts need the server connection — in local mode fighters live in this browser only.');
+    ? 'Logged in as <strong>' + esc(sessionUser) + '</strong> — your fighters are linked to your account automatically, and only you can press PLAY for them.'
+    : (remoteMode ? 'Not logged in. Register or log in and your fighters link to your account automatically: only the owner account can press PLAY for them. Fighter profiles are private — view them from the Hall of Fame, or scout fighters you have dueled in PvP.' : 'Accounts need the server connection — in local mode fighters live in this browser only.');
   $('btnLogout').classList.toggle('hidden', !logged);
   $('btnLogin').classList.toggle('hidden', logged);
   $('btnRegister').classList.toggle('hidden', logged);
@@ -326,6 +356,7 @@ async function doAuth(isRegister) {
   if (isRegister && res.status === 201) { setSession((res.data && res.data.username) || username); toast('Account created — welcome, ' + sessionUser + '!'); }
   else if (!isRegister && res.status === 200) { setSession((res.data && res.data.username) || username); toast('Logged in as ' + sessionUser + '.'); }
   else toast(((res.data && res.data.error) || 'Account request failed') + ' (' + res.status + ')');
+  await autoLinkFighters();
   renderAccount(); renderAll();
 }
 
@@ -432,8 +463,7 @@ function renderHud(f) {
   $('hudInn').classList.toggle('hidden', !f.atInn);
   normalizeFighter(f);
   $('hudOwner').classList.toggle('hidden', !f.owner);
-  if (f.owner) $('hudOwner').textContent = 'Owner: ' + f.owner + (f.owner === sessionUser ? ' (you)' : '');
-  $('btnClaim').classList.toggle('hidden', !(sessionUser && !f.owner));
+  if (f.owner) $('hudOwner').textContent = 'by ' + f.owner + (f.owner === sessionUser ? ' (you)' : '');
   $('hudStats').innerHTML = '<div>⚔️ Attack<br><b>' + s.attack + '</b></div><div>💪 Strength<br><b>' + s.strength + '</b></div><div>🛡️ Defense<br><b>' + s.defense + '</b></div><div>Arena<br><b>' + f.wins + 'W / ' + f.losses + 'L</b></div><div>PvP<br><b>' + f.pvpWins + 'W / ' + f.pvpLosses + 'L</b></div>';
   const pills = [];
   if (f.prestige) pills.push('<span class="pill">👑 Prestige ' + f.prestige + ' (+' + Math.round(f.prestige * 10) + '% gold/XP)</span>');
@@ -450,7 +480,7 @@ function renderHud(f) {
 }
 function fighterCard(f, showPlay) {
   const ownedByOther = f.owner && f.owner !== sessionUser;
-  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong>' + (f.pinHash ? ' <span class="pill">🔒 PIN</span>' : '') + ' <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span>' + (f.description ? '<br><span class="muted small">“' + esc(f.description) + '”</span>' : '') + '<br><span class="muted small">' + (f.owner ? 'Owner: ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') : 'Unclaimed — anyone can play this fighter') + '</span></div>' +
+  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong>' + (f.pinHash ? ' <span class="pill">🔒 PIN</span>' : '') + ' <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span>' + (f.description ? '<br><span class="muted small">“' + esc(f.description) + '”</span>' : '') + (f.owner ? '<br><span class="muted small">by ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') + '</span>' : '') + '</div>' +
     '<div class="row wrap">' + (showPlay && !ownedByOther ? '<button class="btn primary" data-play="' + f.id + '">PLAY</button>' : '') + '<button class="btn" data-view="' + f.id + '">👁 View</button></div></div>';
 }
 function viewFighter(id) {
@@ -472,17 +502,22 @@ function viewFighter(id) {
     '<div>Arena<br><b>' + f.wins + 'W / ' + f.losses + 'L</b></div><div>PvP<br><b>' + f.pvpWins + 'W / ' + f.pvpLosses + 'L</b></div>' + (f.prestige ? '<div>👑 Prestige<br><b>' + f.prestige + '</b></div>' : '') + '<div>⚡ Turn cap<br><b>' + maxTurnsFor(f) + '</b></div>' +
     '</div>' +
     '<h3>Equipped gear</h3>' + (gear || '<p class="muted">Nothing equipped.</p>') +
-    '<p class="muted small">' + (f.owner ? 'Owner: ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') : 'Unclaimed fighter — anyone can play it; a logged-in player can claim it from the HUD while playing it.') + '</p>';
+    (f.owner ? '<p class="muted small">by ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') + '</p>' : '');
   $('profileModal').classList.remove('hidden');
 }
-/* Character privacy (v2.0.0): the Lobby no longer browses the whole board.
-   Logged-in players see only their own fighters plus unclaimed ones (the
-   claim flow); logged-out visitors see only fighters saved in this browser.
-   Everyone else's profile is reachable from the Hall of Fame, or from the
-   PvP tab once you have dueled them. */
+/* Character privacy (v2.0.0) + auto-link (v2.0.1): the Lobby no longer
+   browses the whole board. Logged-in players see their own fighters, plus
+   this device's fighters that are still unlinked (auto-link runs on
+   login; this is the fallback if a link save failed) — never other
+   players' unclaimed fighters. Logged-out visitors see only fighters
+   saved in this browser. Everyone else's profile is reachable from the
+   Hall of Fame, or from the PvP tab once you have dueled them. */
 function lobbyFighters() {
   if (!remoteMode) return state.fighters;
-  if (sessionUser) return remoteFightersCache.filter(f => !f.owner || f.owner === sessionUser);
+  if (sessionUser) {
+    const localIds = new Set(state.fighters.map(f => f.id));
+    return remoteFightersCache.filter(f => f.owner === sessionUser || (!f.owner && localIds.has(f.id)));
+  }
   return state.fighters;
 }
 function renderLobby() {
@@ -1052,14 +1087,6 @@ $('fabMenu').addEventListener('click', e => { if (e.target === $('fabMenu')) clo
 $('btnRegister').addEventListener('click', () => doAuth(true));
 $('btnLogin').addEventListener('click', () => doAuth(false));
 $('btnLogout').addEventListener('click', () => { setSession(null); unlockedPins.clear(); toast('Logged out.'); renderAccount(); renderAll(); });
-$('btnClaim').addEventListener('click', async () => {
-  const me = active(); if (!me || !sessionUser) return; normalizeFighter(me);
-  if (me.owner) { toast('Already owned by ' + me.owner + '.'); return; }
-  if (!await confirmAsync('Claim ' + me.name + ' as yours? Only the account "' + sessionUser + '" will be able to press PLAY for this fighter afterwards.', 'Claim')) return;
-  me.owner = sessionUser;
-  toast('🏷 ' + me.name + ' is now owned by ' + sessionUser + '.');
-  await persistFighter(me); renderAll();
-});
 /* In-page confirm/prompt modal. Native window.confirm()/prompt() are
    auto-dismissed by automated browsers (which silently cancels the action),
    so EVERY confirmation and PIN entry in the game goes through this modal
@@ -1117,4 +1144,4 @@ $('btnExportOne').addEventListener('click', () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'arenascape-' + me.name.replace(/\s+/g, '-').toLowerCase() + '.json'; a.click(); URL.revokeObjectURL(a.href);
 });
 /* Boot */
-(async function boot() { const vt = $('versionTag'); if (vt) vt.textContent = 'v' + GAME_VERSION; fillSelects(); await initRemote(); renderAll(); })();
+(async function boot() { const vt = $('versionTag'); if (vt) vt.textContent = 'v' + GAME_VERSION; fillSelects(); await initRemote(); await autoLinkFighters(); renderAll(); })();

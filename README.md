@@ -21,15 +21,16 @@ players can duel **random real players** in PvP.
 - **PvP section** — challenge a specific rival, a **Multiplayer Rank Board**
   (Elo-style rating, everyone starts at 1000), and **random matchmaking** (below)
 - **Accounts & profiles** — lightweight register/login (username + SHA-256-hashed password,
-  stored server-side); fighters created while logged in are **owned** by that account and only
-  it can press PLAY for them; unclaimed legacy fighters can be claimed from the HUD; every
+  stored server-side); fighters are **owned** by that account and only
+  it can press PLAY for them; fighters link to your account automatically when you log in —
+  there is no claim step; every
   fighter has a read-only 👁 View profile (stats, gear, records, owner)
 - **Fair-play protections** — optional per-fighter PIN locks the PLAY button (hashed, set at
   creation or in the HUD), new fighters start safe at the Inn, duels are limited to fighters
   within 5 levels of each other, and fighters below level 3 can't be dueled at all
 - **Help & patch notes** — a full in-game Help tab (stats, combat math, boss/Inn/PvP rules,
   exactly what Prestige keeps vs resets) and a changelog in the Lobby; the game version
-  (currently **v2.0.0**) shows next to the Lobby title
+  (currently **v2.0.1**) shows next to the Lobby title
 - **Save export / import** — download a fighter (or board) as JSON and import it elsewhere
 
 ## Two ways to save — read this first
