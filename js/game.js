@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '2.0.2';
+const GAME_VERSION = '2.0.3';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -846,6 +846,136 @@ async function runPvp(me, defender, source) {
   showInlineLog(anchor, log.join('\n'));
 }
 
+/* ---------------- Random PvP bots (v2.0.3) ----------------
+   Generated opponents with random stats and random gear, matched near
+   the challenger's level. Remote mode: the server generates AND rolls
+   the bot (POST /pvp/bot-fight) — nothing about the bout is chosen or
+   reported by the client. Local mode: the same generator runs here and
+   the client sim rolls it, mirroring local arena fights. Rewards match
+   a human duel (+6 fame / +25 gold; -10 gold on a loss) except rating,
+   which moves at half the normal Elo delta. No odds preview for bots:
+   the fight is instant. Bots are never saved as fighters. */
+const BOT_NAMES = ['Kaelith', 'Brannock', 'Sylvaris', 'Durnan', 'Vexanna', 'Thorgil', 'Miressa', 'Fenwick', 'Isolde', 'Rurik', 'Tamsin', 'Gorath', 'Elowen', 'Perrin', 'Sable', 'Haldor', 'Nyssa', 'Corvin', 'Alba', 'Wystan'];
+function pickRand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function randInt(lo, hi) { return lo + Math.floor(Math.random() * (hi - lo + 1)); }
+function varyStat(v) { return Math.max(1, Math.round(v * (0.85 + Math.random() * 0.3))); }
+function rollBotItem(slot, level) {
+  const inSlot = SHOP.filter(i => i.slot === slot);
+  if (level >= 12 && Math.random() < 0.10) {
+    const legs = inSlot.filter(i => i.legendary);
+    if (legs.length) return pickRand(legs);
+  }
+  const center = 40 + 55 * level;
+  const pool = inSlot.filter(i => !i.legendary && i.price <= center * 4);
+  let total = 0;
+  const weights = pool.map(i => { const w = 1 / (1 + Math.abs(Math.log(i.price / center))); total += w; return w; });
+  let roll = Math.random() * total;
+  for (let j = 0; j < pool.length; j++) { roll -= weights[j]; if (roll <= 0) return pool[j]; }
+  return pool[pool.length - 1];
+}
+// Same generator shape as the server's srvGenerateBot.
+function generateBot(challenger) {
+  const level = Math.max(3, challenger.level + randInt(-3, 3));
+  const cls = pickRand(CLASSES);
+  const b = cls.bonus || {};
+  let attack = 5 + (b.attack || 0), strength = 5 + (b.strength || 0), defense = 5 + (b.defense || 0);
+  let maxHp = 20 + (b.hp || 0) + 4 * (level - 1);
+  let poolPts = 3 * (level - 1);
+  while (poolPts-- > 0) { const k = randInt(0, 2); if (k === 0) attack++; else if (k === 1) strength++; else defense++; }
+  attack = varyStat(attack); strength = varyStat(strength); defense = varyStat(defense); maxHp = varyStat(maxHp);
+  const equipped = {}, enchants = {}, inventory = [];
+  const maxEnch = level < 8 ? 0 : Math.min(5, Math.floor((level - 6) / 3));
+  ['weapon', 'armor', 'amulet', 'boots'].forEach(slot => {
+    const item = rollBotItem(slot, level);
+    equipped[slot] = item.id; inventory.push(item.id);
+    if (maxEnch > 0 && Math.random() < 0.4) enchants[item.id] = randInt(1, maxEnch);
+  });
+  return {
+    id: 'bot', name: '🤖 ' + pickRand(BOT_NAMES) + ' (Bot)',
+    charClass: cls.id, faction: pickRand(FACTIONS).id, description: '',
+    level, xp: 0, gold: 0, fame: 0,
+    rating: Math.max(100, challenger.rating + randInt(-120, 120)),
+    hp: maxHp, maxHp, attack, strength, defense,
+    turns: MAX_TURNS, lastTurnAt: Date.now(), inventory, equipped,
+    clanName: null, clanTag: null, atInn: false,
+    wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
+    turnCapBonus: 0, enchants, potions: { draught: 0, tonic: 0, charm: 0 },
+    buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 }, prestige: 0, gildedUntil: 0, fatigue: {}, owner: null,
+    createdAt: new Date().toISOString()
+  };
+}
+function botView(bot) {
+  const eff = effectiveStats(bot);
+  return {
+    name: bot.name, charClass: bot.charClass, faction: bot.faction, level: bot.level, rating: bot.rating,
+    hp: eff.maxHp, attack: eff.attack, strength: eff.strength, defense: eff.defense,
+    gear: Object.entries(bot.equipped || {}).map(([slot, itemId]) => { const item = SHOP.find(i => i.id === itemId); return item ? { slot, name: item.name } : null; }).filter(Boolean)
+  };
+}
+function botCardHtml(bot) {
+  const gear = (bot.gear || []).map(g => esc(g.name)).join(' · ');
+  return '<div class="fighter"><div><strong>' + esc(bot.name) + '</strong> <span class="muted small">Lvl ' + bot.level + ' ' + esc(classById(bot.charClass).name) + ' · ' + esc(factionById(bot.faction).name) + ' · 🎖️ ' + bot.rating + ' rating</span>' + (gear ? '<br><span class="muted small">🛡️ Gear: ' + gear + '</span>' : '') + '</div></div>';
+}
+function showBotRecap(bot, log) {
+  document.querySelectorAll('.bot-card').forEach(el => el.remove());
+  const hero = document.querySelector('.pvp-hero');
+  if (!hero) return;
+  const div = document.createElement('div');
+  div.className = 'bot-card';
+  div.innerHTML = botCardHtml(bot);
+  hero.after(div);
+  showInlineLog(div, log.join('\n'));
+}
+async function pvpBotFight() {
+  if (busy) return;
+  const me = active(); if (!me) return;
+  if (me.atInn) { toast('You are resting at the Inn — check out before dueling.'); return; }
+  if (me.hp <= 0) { toast('You are knocked out — rest at the Inn first.'); return; }
+  if (me.level < 3) { toast('You are under new-fighter protection (below level 3) and cannot duel yet.'); return; }
+  if (remoteMode) { await botFightRemote(me); return; }
+  await botFightLocal(me);
+}
+/* Remote bot duel: the server generated and rolled everything — the
+   client mirrors the bout into local history and renders the recap. */
+async function botFightRemote(me) {
+  setBusy(true);
+  let data;
+  try {
+    data = await api('/pvp/bot-fight', { method: 'POST', body: JSON.stringify({ fighterId: me.id }) });
+  } catch (e) {
+    toast(e.message);
+    return;
+  } finally { setBusy(false); }
+  if (!data || !data.fighter || !data.bot || !Array.isArray(data.log)) { toast('The bot match returned an unexpected result — try again.'); return; }
+  state.history.unshift({ type: 'pvp', opponent: data.bot.name, text: 'PvP: ' + me.name + ' vs ' + data.bot.name + ' — ' + (data.won ? me.name : data.bot.name) + ' won', when: new Date().toLocaleString() });
+  state.history = state.history.slice(0, 50);
+  await refreshRemote();
+  showBotRecap(data.bot, data.log);
+}
+async function botFightLocal(me) {
+  if (!spendTurns(me, 2)) { renderAll(); return; }
+  const bot = generateBot(me);
+  const eff = effectiveStats(bot);
+  const defender = { name: bot.name, hp: eff.maxHp, attack: eff.attack, strength: eff.strength, defense: eff.defense };
+  const r = simulateFight(me, defender, false);
+  const log = r.log.slice();
+  me.hp = r.attackerHpLeft;
+  const oldRating = me.rating;
+  me.rating = oldRating + Math.round((elo(me.rating, bot.rating, r.won) - me.rating) / 2);
+  if (r.won) {
+    me.pvpWins++; me.fame += 6; me.gold += 25;
+    log.push('🏆 ' + me.name + ' wins the duel! +6 fame, +25 gold. Rating: ' + oldRating + ' → ' + me.rating + ' (half rating vs bots).');
+  } else {
+    me.pvpLosses++; me.gold = Math.max(0, me.gold - 10);
+    log.push('🏆 ' + bot.name + ' wins the duel! You lose 10 gold. Rating: ' + oldRating + ' → ' + me.rating + ' (half rating vs bots).');
+  }
+  state.history.unshift({ type: 'pvp', opponent: bot.name, text: 'PvP: ' + me.name + ' vs ' + bot.name + ' — ' + (r.won ? me.name : bot.name) + ' won', when: new Date().toLocaleString() });
+  state.history = state.history.slice(0, 50);
+  saveLocal();
+  renderAll();
+  showBotRecap(botView(bot), log);
+}
+
 /* ---------------- Wire up ---------------- */
 function fillSelects() {
   const cls = CLASSES.map(c => '<option value="' + c.id + '">' + c.name + '</option>').join('');
@@ -1038,6 +1168,7 @@ $('btnRandomPvp').addEventListener('click', async () => {
   toast('🎲 Matched against ' + opp.name + ' (Lvl ' + opp.level + ', rating ' + opp.rating + ')!');
   await runPvp(me, opp, 'random');
 });
+$('btnBotPvp').addEventListener('click', pvpBotFight);
 $('btnSwitch').addEventListener('click', () => { state.activeId = null; if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 /* Collapsing HUD: on sticky (mobile) layouts, scrolling down shrinks the
    character card to a one-line mini bar; scrolling back up restores it. */

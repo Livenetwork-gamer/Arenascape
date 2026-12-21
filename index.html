@@ -71,6 +71,7 @@
     <details class="patchnotes">
       <summary>📜 Patch Notes</summary>
       <div class="muted small">
+        <p><strong>v2.0.3 — Dec 21, 2026:</strong> <strong>Random PvP bots.</strong> The PvP tab gains a 🤖 <strong>Fight a Bot</strong> button: a generated opponent with random stats and random gear, matched near your level (±3). In remote mode the server generates and rolls the whole bout, so it can't be forged or re-rolled. A bot duel pays the same fame and gold as a human duel, but rating moves at <strong>half rate</strong> — and bots never show up in the Lobby, on the rank board, or in your scout list.</p>
         <p><strong>v2.0.2 — Dec 21, 2026:</strong> Two removals. <strong>Fighter PINs are gone</strong> — with fighters linking to your account automatically (v2.0.1), the extra PIN lock on the PLAY button was redundant; your account login is the lock now, and a fighter that still had a PIN set simply opens with PLAY like any other. <strong>Export Save is gone</strong> too — your fighters live on the shared server and in this browser's autosave, so the download-a-JSON button has been retired (the save import was already removed in v1.8.3).</p>
         <p><strong>v2.0.1 — Dec 21, 2026:</strong> Fighters now link to your account <strong>automatically</strong>. Log in (or register) and any of your fighters on this device that aren't linked yet are attached to your account — there's no claim step anymore, and the 🏷 Claim Fighter button is gone. The Lobby shows only your own fighters, and only your account can press PLAY for them, same as before.</p>
         <p><strong>v2.0.0 — Dec 21, 2026:</strong> Server-side arena combat + character privacy. Arena bouts are now rolled and applied by the server itself (same combat math, same rewards — fatigue taper, buffs, prestige and level-ups included), so a result the server didn't produce can't be saved. And fighters are private now: the Lobby lists only your own fighters (plus unclaimed ones you can claim); other players' profiles are viewable from the <strong>Hall of Fame</strong>, and anyone you have dueled in PvP can be scouted from the PvP tab. Rival rows now show just name, level and PvP record until you've fought them.</p>
@@ -243,6 +244,13 @@
           </div>
           <button id="btnRandomPvp" class="btn primary big">🎲 Fight a Random Player (2 turns)</button>
         </div>
+        <div class="pvp-hero">
+          <div>
+            <h3>Fight a Bot</h3>
+            <p class="muted small">No players around — or just want a warm-up? Duel a generated bot with random stats and random gear, matched near your level. A bot duel pays full fame and gold, but your rating moves at half rate. Bots never appear on the rank board or in your scout list.</p>
+          </div>
+          <button id="btnBotPvp" class="btn big">🤖 Fight a Bot (2 turns)</button>
+        </div>
         <h3>Challenge a Rival</h3>
         <div id="rivalList" class="fighter-list"></div>
         <h3>🏆 Multiplayer Rank Board</h3>
@@ -275,7 +283,7 @@
         <h3>The Red Dragon Inn</h3>
         <p class="muted">Resting (10g) fully heals you, refills your turns, and while you're checked in <strong>nobody can duel you</strong> — new fighters start here for exactly that reason. Resting again while checked in is <strong>Extend Stay</strong>: another 10g to refill heal + turns without checking out. You can't fight arena bouts while checked in; check out first. The Luxury Suite (100g) is a rest that also grants +25% gold/XP on your next 3 arena wins.</p>
         <h3>PvP</h3>
-        <p class="muted">Duels cost 2 turns and move both fighters' fame, gold and Elo-style rating. Protection rules: fighters resting at the Inn can't be dueled, fighters <strong>below level 3 can't be dueled at all</strong>, and you can only duel fighters <strong>within 5 levels</strong> of your own. Offline fighters can be dueled — keep yours at the Inn when you're away if you don't want to be farmed.</p>
+        <p class="muted">Duels cost 2 turns and move both fighters' fame, gold and Elo-style rating. Protection rules: fighters resting at the Inn can't be dueled, fighters <strong>below level 3 can't be dueled at all</strong>, and you can only duel fighters <strong>within 5 levels</strong> of your own. Offline fighters can be dueled — keep yours at the Inn when you're away if you don't want to be farmed. You can also duel generated <strong>bots</strong> (🤖 Fight a Bot): random stats and gear near your level, full fame and gold, but rating moves at half rate.</p>
         <h3>Gear, enchanting, selling</h3>
         <p class="muted">One item per slot (weapon / armor / amulet / boots); equipping a better piece replaces the old one, and +HP gear raises your current HP by the same amount. Every shop card shows how an item compares with what you're wearing. Gear can be <strong>sold back for 50%</strong> from your Inventory. Enchanting (Upgrades tab) adds +1 to an item's <em>main</em> stat per level — the shop card and the enchant list both say which stat — up to +10, at 250g × level.</p>
         <h3>Prestige</h3>

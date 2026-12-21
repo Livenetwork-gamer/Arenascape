@@ -19,7 +19,9 @@ players can duel **random real players** in PvP.
 - **Clans** — found a clan for 200 gold; your tag shows on the rank board
 - **Hall of Fame** — player fighters ranked alongside the arena legends
 - **PvP section** — challenge a specific rival, a **Multiplayer Rank Board**
-  (Elo-style rating, everyone starts at 1000), and **random matchmaking** (below)
+  (Elo-style rating, everyone starts at 1000), **random matchmaking** (below),
+  and **bot duels** against generated opponents with random stats and gear
+  (server-generated and server-rolled; full fame/gold, half rating)
 - **Accounts & profiles** — lightweight register/login (username + SHA-256-hashed password,
   stored server-side); fighters are **owned** by that account and only
   it can press PLAY for them; fighters link to your account automatically when you log in —
@@ -29,7 +31,7 @@ players can duel **random real players** in PvP.
   within 5 levels of each other, and fighters below level 3 can't be dueled at all
 - **Help & patch notes** — a full in-game Help tab (stats, combat math, boss/Inn/PvP rules,
   exactly what Prestige keeps vs resets) and a changelog in the Lobby; the game version
-  (currently **v2.0.2**) shows next to the Lobby title
+  (currently **v2.0.3**) shows next to the Lobby title
 
 ## Two ways to save — read this first
 
@@ -142,6 +144,7 @@ a binding configured in `wrangler.toml`, not a password in code.
 | `GET /pvp/random-opponent?fighterId=<id>` | **Random matchmaking** (see below) |
 | `POST /pvp/matchmake` `{ fighterId }` | Same matchmaking, POST form |
 | `POST /pvp/result` `{ winnerId, loserId }` | Record a PvP result on **both** fighters |
+| `POST /pvp/bot-fight` `{ fighterId }` | Server-generated bot duel: random stats/gear near your level, server-rolled, full fame/gold at half rating; the bot is never saved |
 | `POST /accounts` `{ username, passHash }` | Register an account (201; 409 if the name is taken) |
 | `POST /accounts/login` `{ username, passHash }` | Log in (200 `{ ok: true, username }`; 401 on bad credentials) |
 

@@ -15,6 +15,7 @@
 //   GET    /pvp/random-opponent?fighterId=   random matchmaking (query version)
 //   POST   /pvp/matchmake  { fighterId }     random matchmaking (POST version)
 //   POST   /pvp/result     { winnerId, loserId }  record a PvP result on BOTH fighters
+//   POST   /pvp/bot-fight  { fighterId }  server-generated bot duel (v2.0.3)
 //   POST   /accounts       { username, passHash }  create an account
 //   POST   /accounts/login { username, passHash }  verify credentials
 
@@ -285,6 +286,93 @@ async function pickRandomOpponent(env, me) {
   return near[Math.floor(Math.random() * near.length)];
 }
 
+// --- Random PvP bots (v2.0.3) ---
+// Server-generated, server-rolled, ephemeral opponents for the PvP tab:
+// built on the spot for one duel and NEVER inserted into the fighters
+// table (no Lobby card, no Hall of Fame entry, no scout-list profile).
+// Rewards match a human duel (+6 fame / +25 gold; -10 gold on a loss)
+// except rating, which moves at HALF the normal Elo delta (Michael's
+// decision, Dec 21, 2026). Generation mirrors js/game.js generateBot.
+const SRV_CLASSES = [
+  { id: 'knight', bonus: { defense: 2, attack: 1 } },
+  { id: 'duelist', bonus: { attack: 3 } },
+  { id: 'ranger', bonus: { attack: 2, defense: 1, hp: 5 } },
+  { id: 'battlemage', bonus: { strength: 2, attack: 1 } }
+];
+const SRV_FACTIONS = ['ember', 'azure', 'verdant', 'obsidian'];
+const SRV_BOT_NAMES = ['Kaelith', 'Brannock', 'Sylvaris', 'Durnan', 'Vexanna', 'Thorgil', 'Miressa', 'Fenwick', 'Isolde', 'Rurik', 'Tamsin', 'Gorath', 'Elowen', 'Perrin', 'Sable', 'Haldor', 'Nyssa', 'Corvin', 'Alba', 'Wystan'];
+function srvPick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function srvRandInt(lo, hi) { return lo + Math.floor(Math.random() * (hi - lo + 1)); }
+function srvVary(v) { return Math.max(1, Math.round(v * (0.85 + Math.random() * 0.3))); }
+function isBotOpponentName(name) { return typeof name === 'string' && (name.startsWith('🤖') || name.includes('(Bot)')); }
+// One item for a slot, weighted toward the price a fighter of this level
+// could plausibly afford; legendaries only via a small high-level roll.
+function srvRollBotItem(slot, level) {
+  const inSlot = SRV_SHOP.filter(i => i.slot === slot);
+  if (level >= 12 && Math.random() < 0.10) {
+    const legs = inSlot.filter(i => i.legendary);
+    if (legs.length) return srvPick(legs);
+  }
+  const center = 40 + 55 * level;
+  const pool = inSlot.filter(i => !i.legendary && i.price <= center * 4);
+  let total = 0;
+  const weights = pool.map(i => { const w = 1 / (1 + Math.abs(Math.log(i.price / center))); total += w; return w; });
+  let roll = Math.random() * total;
+  for (let j = 0; j < pool.length; j++) { roll -= weights[j]; if (roll <= 0) return pool[j]; }
+  return pool[pool.length - 1];
+}
+function srvGenerateBot(challenger) {
+  const level = Math.max(3, (challenger.level | 0) + srvRandInt(-3, 3));
+  const cls = srvPick(SRV_CLASSES);
+  const b = cls.bonus || {};
+  // Base stats the way a real fighter of this level would have them:
+  // creation bases + class bonus, +4 max HP per level-up (srvGainXp),
+  // and a training growth pool (~3 stat points per level) scattered
+  // across ATK/STR/DEF — then +-15% variance per stat.
+  let attack = 5 + (b.attack || 0), strength = 5 + (b.strength || 0), defense = 5 + (b.defense || 0);
+  let maxHp = 20 + (b.hp || 0) + 4 * (level - 1);
+  let poolPts = 3 * (level - 1);
+  while (poolPts-- > 0) {
+    const k = srvRandInt(0, 2);
+    if (k === 0) attack++; else if (k === 1) strength++; else defense++;
+  }
+  attack = srvVary(attack); strength = srvVary(strength); defense = srvVary(defense); maxHp = srvVary(maxHp);
+  const equipped = {}, enchants = {}, inventory = [];
+  const maxEnch = level < 8 ? 0 : Math.min(5, Math.floor((level - 6) / 3));
+  ['weapon', 'armor', 'amulet', 'boots'].forEach(slot => {
+    const item = srvRollBotItem(slot, level);
+    equipped[slot] = item.id; inventory.push(item.id);
+    if (maxEnch > 0 && Math.random() < 0.4) enchants[item.id] = srvRandInt(1, maxEnch);
+  });
+  return {
+    id: 'bot', name: '🤖 ' + srvPick(SRV_BOT_NAMES) + ' (Bot)',
+    charClass: cls.id, faction: srvPick(SRV_FACTIONS), description: '',
+    level, xp: 0, gold: 0, fame: 0,
+    rating: Math.max(100, (challenger.rating | 0) + srvRandInt(-120, 120)),
+    hp: maxHp, maxHp, attack, strength, defense,
+    turns: 0, lastTurnAt: 0, inventory, equipped,
+    clanName: null, clanTag: null, atInn: false,
+    wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
+    turnCapBonus: 0, enchants, potions: { draught: 0, tonic: 0, charm: 0 },
+    buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 },
+    prestige: 0, gildedUntil: 0, fatigue: {}, owner: null
+  };
+}
+// Public view of a bot for the client's recap card: identity, effective
+// (gear-included) stats, and gear names.
+function srvBotView(bot) {
+  const eff = srvEffectiveStats(bot);
+  return {
+    name: bot.name, charClass: bot.charClass, faction: bot.faction,
+    level: bot.level, rating: bot.rating,
+    hp: eff.maxHp, attack: eff.attack, strength: eff.strength, defense: eff.defense,
+    gear: Object.entries(bot.equipped || {}).map(([slot, itemId]) => {
+      const item = SRV_SHOP.find(i => i.id === itemId);
+      return item ? { slot, name: item.name } : null;
+    }).filter(Boolean)
+  };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
@@ -451,6 +539,64 @@ export default {
         return json({ fighter: saved, won: r.won, rounds: r.rounds, log });
       }
 
+      if (path === '/pvp/bot-fight' && request.method === 'POST') {
+        const b = await request.json();
+        if (!b.fighterId) return json({ error: 'fighterId is required' }, 400);
+        const fighter = await getFighter(env, b.fighterId);
+        if (!fighter) return json({ error: 'fighter not found' }, 404);
+        const nameBan = await getBan(env, 'name', fighter.name);
+        if (nameBan) return json({ error: nameBan }, 403);
+        srvNormalize(fighter);
+        if (fighter.atInn) return json({ error: 'You are checked in at the Red Dragon Inn — check out to fight.' }, 400);
+        if (fighter.hp <= 0) return json({ error: 'You are knocked out — rest at the Red Dragon Inn first.' }, 400);
+        if (fighter.level < 3) return json({ error: 'Fighters below level 3 are under new-fighter protection and cannot duel yet.' }, 400);
+        srvRegenTurns(fighter);
+        if (fighter.turns < 2) return json({ error: 'Not enough turns (' + fighter.turns + '/2). Turns regenerate 1 every 5 minutes, or rest at the Inn.' }, 400);
+        // Same ~2-second fight-row floor as /arena/fight.
+        const recent = await env.DB.prepare("SELECT id FROM fights WHERE fighter_id = ? AND created_at > datetime('now','-2 seconds') LIMIT 1").bind(fighter.id).first();
+        if (recent) {
+          return json({ error: 'Too fast: fights are limited to one per second per fighter.' }, 429);
+        }
+        // Generate the bot and roll the bout entirely server-side; the
+        // bot exists only for this response and is never persisted.
+        const bot = srvGenerateBot(fighter);
+        const botEff = srvEffectiveStats(bot);
+        const defender = { name: bot.name, hp: botEff.maxHp, attack: botEff.attack, strength: botEff.strength, defense: botEff.defense };
+        const oldRating = fighter.rating | 0;
+        fighter.turns -= 2;
+        const r = srvSimulateFight(fighter, defender);
+        const log = r.log.slice();
+        fighter.hp = r.attackerHpLeft;
+        // Rating: the SAME Elo delta /pvp/result computes for a human
+        // duel against this bot's rating, halved (rounded) — win or loss.
+        const fullDelta = eloCalc(oldRating, bot.rating, r.won) - oldRating;
+        fighter.rating = oldRating + Math.round(fullDelta / 2);
+        if (r.won) {
+          fighter.pvpWins++; fighter.fame += 6; fighter.gold += 25;
+          log.push('🏆 ' + fighter.name + ' wins the duel! +6 fame, +25 gold. Rating: ' + oldRating + ' → ' + fighter.rating + ' (half rating vs bots).');
+        } else {
+          fighter.pvpLosses++; fighter.gold = Math.max(0, fighter.gold - 10);
+          log.push('💀 ' + bot.name + ' wins the duel! You lose 10 gold. Rating: ' + oldRating + ' → ' + fighter.rating + ' (half rating vs bots).');
+        }
+        await env.DB.prepare('INSERT INTO fights (fighter_id,type,opponent,won,text) VALUES (?,?,?,?,?)')
+          .bind(fighter.id, 'pvp', bot.name, r.won ? 1 : 0, (r.won ? 'PvP win vs ' : 'PvP loss vs ') + bot.name + ' in ' + r.rounds + ' rounds').run();
+        // Advance the _srv watermark exactly like /arena/fight does.
+        const wm = fighter._srv;
+        if (wm && typeof wm.fame === 'number' && typeof wm.wins === 'number' && wm.at) {
+          const earned = await earnedSince(env, fighter.id, wm.at);
+          let ef = earned.fame, ew = earned.wins;
+          const row = await env.DB.prepare('SELECT created_at FROM fights WHERE fighter_id = ? ORDER BY id DESC LIMIT 1').bind(fighter.id).first();
+          const counted = row && String(row.created_at) > wm.at;
+          if (!counted && r.won) { ef += PVP_WIN_FAME; ew += 1; }
+          fighter._srv = { fame: wm.fame + ef, wins: wm.wins + ew, at: nowStamp() };
+        } else {
+          fighter._srv = { fame: fighter.fame | 0, wins: totalWins(fighter), at: nowStamp() };
+        }
+        const saved = await upsertFighter(env, fighter);
+        await recordIp(env, fighter.id, clientIp);
+        return json({ fighter: saved, bot: srvBotView(bot), won: r.won, rounds: r.rounds, log });
+      }
+
       if (path === '/leaderboard' && request.method === 'GET') {
         const { results } = await env.DB.prepare('SELECT * FROM fighters ORDER BY rating DESC, fame DESC').all();
         return json((results || []).map(rowToFighter).map((f, i) => Object.assign({ rank: i + 1 }, f)));
@@ -462,7 +608,8 @@ export default {
         const me = await getFighter(env, fighterId);
         if (!me) return json({ error: 'fighter not found' }, 404);
         const { results } = await env.DB.prepare("SELECT DISTINCT opponent FROM fights WHERE fighter_id = ? AND type = 'pvp'").bind(fighterId).all();
-        return json({ opponents: (results || []).map(r => r.opponent).filter(Boolean) });
+        // Bot duels are logged too, but bots are not scoutable profiles.
+        return json({ opponents: (results || []).map(r => r.opponent).filter(n => Boolean(n) && !isBotOpponentName(n)) });
       }
       if (path === '/pvp/random-opponent' && request.method === 'GET') {
         const fighterId = url.searchParams.get('fighterId');
