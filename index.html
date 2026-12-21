@@ -47,8 +47,6 @@
     <p id="hudBreakdown" class="muted small"></p>
     <div class="hud-actions">
       <button id="btnSwitch" class="btn ghost">Switch Fighter</button>
-      <button id="btnPin" class="btn ghost">🔒 Set PIN</button>
-      <button id="btnExportOne" class="btn ghost">Export Save</button>
     </div>
     <div id="hudBuffs" class="hud-buffs"></div>
   </section>
@@ -69,10 +67,11 @@
       <p class="muted small">Owning a fighter means only your account can press PLAY for it. Fighter profiles are private: they're viewable from the Hall of Fame, and anyone you've dueled in PvP can be scouted from the PvP tab. Passwords are hashed (SHA-256) before they leave your browser. This is a friendly fan game with a lightweight login, not a bank vault: don't reuse an important password.</p>
     </div>
     <hr>
-    <p class="muted">Pick one of your fighters to play, or create a new one. Other players' fighters are private and no longer listed here — find them on the <strong>Hall of Fame</strong>, and scout anyone you've dueled from the <strong>PvP</strong> tab. New fighters start <strong>safe at the Red Dragon Inn</strong> — check out when you're ready to fight. Set a PIN on a fighter so only you can press PLAY for them. New to the game? Open the <strong>Help</strong> tab in-game for the full rules.</p>
+    <p class="muted">Pick one of your fighters to play, or create a new one. Other players' fighters are private and no longer listed here — find them on the <strong>Hall of Fame</strong>, and scout anyone you've dueled from the <strong>PvP</strong> tab. New fighters start <strong>safe at the Red Dragon Inn</strong> — check out when you're ready to fight. New to the game? Open the <strong>Help</strong> tab in-game for the full rules.</p>
     <details class="patchnotes">
       <summary>📜 Patch Notes</summary>
       <div class="muted small">
+        <p><strong>v2.0.2 — Dec 21, 2026:</strong> Two removals. <strong>Fighter PINs are gone</strong> — with fighters linking to your account automatically (v2.0.1), the extra PIN lock on the PLAY button was redundant; your account login is the lock now, and a fighter that still had a PIN set simply opens with PLAY like any other. <strong>Export Save is gone</strong> too — your fighters live on the shared server and in this browser's autosave, so the download-a-JSON button has been retired (the save import was already removed in v1.8.3).</p>
         <p><strong>v2.0.1 — Dec 21, 2026:</strong> Fighters now link to your account <strong>automatically</strong>. Log in (or register) and any of your fighters on this device that aren't linked yet are attached to your account — there's no claim step anymore, and the 🏷 Claim Fighter button is gone. The Lobby shows only your own fighters, and only your account can press PLAY for them, same as before.</p>
         <p><strong>v2.0.0 — Dec 21, 2026:</strong> Server-side arena combat + character privacy. Arena bouts are now rolled and applied by the server itself (same combat math, same rewards — fatigue taper, buffs, prestige and level-ups included), so a result the server didn't produce can't be saved. And fighters are private now: the Lobby lists only your own fighters (plus unclaimed ones you can claim); other players' profiles are viewable from the <strong>Hall of Fame</strong>, and anyone you have dueled in PvP can be scouted from the PvP tab. Rival rows now show just name, level and PvP record until you've fought them.</p>
         <p><strong>v1.8.4 — Dec 21, 2026:</strong> Fair-play enforcement — a fighter caught with forged results has been removed from the board and banned. The server now keeps a banned-players record and enforces bans by name, account, and connection; banned names are rejected at creation with the ban reason shown. Server error messages (like a ban notice) now display properly in the game instead of a generic failure.</p>
@@ -105,7 +104,6 @@
         <select name="faction" id="factionSelect"></select>
       </label>
       <label>Description (max 120 characters) <input maxlength="120" name="description" placeholder="A short story for your fighter"></label>
-      <label>PIN (optional, 4–6 digits) <input id="pinInput" name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Locks the PLAY button for this fighter"></label>
       <p id="classBlurb" class="muted small"></p>
       <button class="btn primary" type="submit">Create &amp; Play</button>
     </form>
@@ -283,7 +281,7 @@
         <h3>Prestige</h3>
         <p class="muted">At level 10+ you may Prestige: level, XP and base stats reset to 1, but you <strong>keep</strong> gold, gear &amp; enchantments, clan, fame, rating, PvP record, turn upgrades and consumables — and gain a permanent +10% gold &amp; XP, stacking per prestige. The button asks for confirmation and lists all of this again.</p>
         <h3>Protecting your fighter</h3>
-        <p class="muted"><strong>Accounts:</strong> register or log in from the Lobby. Fighters you create while logged in are <strong>owned</strong> by your account — only your account can press PLAY for them. Profiles are <strong>private</strong>: a fighter's full profile is viewable from the Hall of Fame, and by players who have dueled them in PvP (from the PvP tab). Your fighters link to your account <strong>automatically</strong> when you're logged in: any fighter on this device that isn't linked yet is attached to your account as soon as you log in or register — there is no claim step, and nobody else can take your fighters. <strong>PINs</strong> still work as a second lock (at creation, or 🔒 Set PIN): the PLAY button asks for it, and it unlocks until you press Switch Fighter or reload. Both are deterrents against casual drive-by play, not bank vaults — don't reuse an important password, and don't put anything sensitive in names or descriptions.</p>
+        <p class="muted"><strong>Accounts:</strong> register or log in from the Lobby. Fighters you create while logged in are <strong>owned</strong> by your account — only your account can press PLAY for them. Profiles are <strong>private</strong>: a fighter's full profile is viewable from the Hall of Fame, and by players who have dueled them in PvP (from the PvP tab). Your fighters link to your account <strong>automatically</strong> when you're logged in: any fighter on this device that isn't linked yet is attached to your account as soon as you log in or register — there is no claim step, and nobody else can take your fighters. That account link is the lock on the PLAY button. It's a deterrent against casual drive-by play, not a bank vault — don't reuse an important password, and don't put anything sensitive in names or descriptions.</p>
         <h3>Saving</h3>
         <p class="muted">With the backend connected (header shows "Server save"), fighters live on the shared server and the rank board is global. Buttons dim while a save is in flight — wait for them to come back before tapping again. Full rules and setup live in the <a href="https://github.com/Livenetwork-gamer/Arenascape" target="_blank" rel="noopener">GitHub repo &amp; README</a>. Current version and changes: see Patch Notes in the Lobby.</p>
       </div>

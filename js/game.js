@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '2.0.1';
+const GAME_VERSION = '2.0.2';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -98,15 +98,15 @@ function uid() { return 'f_' + Date.now().toString(36) + Math.random().toString(
 function classById(id) { return CLASSES.find(c => c.id === id) || CLASSES[0]; }
 function factionById(id) { return FACTIONS.find(f => f.id === id) || FACTIONS[0]; }
 
-function pinHash(pin) {
-  // FNV-1a hash — a casual deterrent for the PLAY button, not bank security.
+function fnvHash(value) {
+  // FNV-1a hash — fallback for account password hashing when Web Crypto
+  // (SHA-256) is unavailable. A casual deterrent, not bank security.
   let h = 0x811c9dc5;
-  const s = 'arenascape:' + String(pin);
+  const s = 'arenascape:' + String(value);
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return 'h' + h.toString(36);
 }
-const unlockedPins = new Set();
-function makeFighter(name, charClass, faction, description, pin) {
+function makeFighter(name, charClass, faction, description) {
   const cls = classById(charClass);
   const b = cls.bonus || {};
   return {
@@ -117,7 +117,7 @@ function makeFighter(name, charClass, faction, description, pin) {
     attack: 5 + (b.attack || 0), strength: 5 + (b.strength || 0), defense: 5 + (b.defense || 0),
     turns: MAX_TURNS, lastTurnAt: Date.now(),
     inventory: [], equipped: {},
-    clanName: null, clanTag: null, atInn: true, pinHash: pin ? pinHash(pin) : null, fatigue: {}, owner: null,
+    clanName: null, clanTag: null, atInn: true, fatigue: {}, owner: null,
     turnCapBonus: 0, enchants: {}, potions: { draught: 0, tonic: 0, charm: 0 },
     buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 }, prestige: 0, gildedUntil: 0,
     wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
@@ -137,7 +137,7 @@ function normalizeFighter(f) {
   if (!f.buffs) f.buffs = { xpFights: 0, goldDoubleNext: false, suiteFights: 0 };
   if (f.prestige == null) f.prestige = 0;
   if (f.gildedUntil == null) f.gildedUntil = 0;
-  if (f.pinHash === undefined) f.pinHash = null;
+  if ('pinHash' in f) delete f.pinHash; // v2.0.2: the legacy per-fighter lock field is gone — records shed it on save
   if (!f.fatigue) f.fatigue = {};
   if (f.owner === undefined) f.owner = null;
   return f;
@@ -325,7 +325,7 @@ async function hashPassword(username, password) {
       return 'sha256:' + [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
     }
   } catch (e) {}
-  return pinHash(s);
+  return fnvHash(s);
 }
 async function accountCall(path, body) {
   try {
@@ -360,8 +360,8 @@ async function doAuth(isRegister) {
   renderAccount(); renderAll();
 }
 
-async function createFighterFlow(name, charClass, faction, description, makeActive, pin) {
-  const f = makeFighter(name, charClass, faction, description, pin);
+async function createFighterFlow(name, charClass, faction, description, makeActive) {
+  const f = makeFighter(name, charClass, faction, description);
   if (sessionUser) f.owner = sessionUser;
   if (remoteMode) {
     try {
@@ -480,7 +480,7 @@ function renderHud(f) {
 }
 function fighterCard(f, showPlay) {
   const ownedByOther = f.owner && f.owner !== sessionUser;
-  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong>' + (f.pinHash ? ' <span class="pill">🔒 PIN</span>' : '') + ' <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span>' + (f.description ? '<br><span class="muted small">“' + esc(f.description) + '”</span>' : '') + (f.owner ? '<br><span class="muted small">by ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') + '</span>' : '') + '</div>' +
+  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong>' + ' <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span>' + (f.description ? '<br><span class="muted small">“' + esc(f.description) + '”</span>' : '') + (f.owner ? '<br><span class="muted small">by ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') + '</span>' : '') + '</div>' +
     '<div class="row wrap">' + (showPlay && !ownedByOther ? '<button class="btn primary" data-play="' + f.id + '">PLAY</button>' : '') + '<button class="btn" data-view="' + f.id + '">👁 View</button></div></div>';
 }
 function viewFighter(id) {
@@ -494,7 +494,7 @@ function viewFighter(id) {
     return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + (ench ? ' +' + ench : '') + '</strong> <span class="muted small">(' + slot + ') ' + bonus + '</span></div></div>';
   }).filter(Boolean).join('');
   $('profileBody').innerHTML =
-    '<h2>' + gildedName(f) + (f.pinHash ? ' <span class="pill">🔒 PIN</span>' : '') + '</h2>' +
+    '<h2>' + gildedName(f) + '</h2>' +
     '<p class="muted">' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + '] ' + esc(f.clanName) : '') + (f.atInn ? ' · 🛡️ at the Inn' : '') + '</p>' +
     (f.description ? '<p>“' + esc(f.description) + '”</p>' : '') +
     '<div class="stat-grid">' +
@@ -525,12 +525,6 @@ function renderLobby() {
   $('fighterList').innerHTML = list.length ? list.map(f => fighterCard(f, true)).join('') : '<p class="muted">No fighters yet — create your first one below.</p>';
   $('fighterList').querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', async () => {
     const f = list.find(x => x.id === b.getAttribute('data-play')); if (!f) return;
-    if (f.pinHash && !unlockedPins.has(f.id)) {
-      const entered = await promptAsync('🔒 This fighter is PIN-protected. Enter the PIN for ' + f.name + ':', { password: true, placeholder: 'PIN' });
-      if (entered === null) return;
-      if (pinHash(String(entered).trim()) !== f.pinHash) { toast('Wrong PIN — ' + f.name + ' stays locked.'); return; }
-      unlockedPins.add(f.id);
-    }
     state.activeId = f.id; if (!remoteMode) saveLocal(); renderAll();
   }));
   $('fighterList').querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewFighter(b.getAttribute('data-view'))));
@@ -899,9 +893,7 @@ $('createForm').addEventListener('submit', async e => {
   if (name && allFighters().some(f => f.name.toLowerCase() === name.toLowerCase())) {
     if (!await confirmAsync('A fighter named “' + name + '” already exists on this board. Create another with the same name?', 'Create')) return;
   }
-  const pin = String(fd.get('pin') || '').trim();
-  if (pin && !/^\d{4,6}$/.test(pin)) { toast('PIN must be 4–6 digits (or leave it empty).'); return; }
-  const f = await createFighterFlow(fd.get('name'), fd.get('charClass'), fd.get('faction'), fd.get('description'), true, pin);
+  const f = await createFighterFlow(fd.get('name'), fd.get('charClass'), fd.get('faction'), fd.get('description'), true);
   if (!f) return;
   toast('Welcome to the arena, ' + f.name + '! You start safe at the Red Dragon Inn — check out when you are ready to fight.');
   e.target.reset(); fillSelects(); renderAll();
@@ -1046,7 +1038,7 @@ $('btnRandomPvp').addEventListener('click', async () => {
   toast('🎲 Matched against ' + opp.name + ' (Lvl ' + opp.level + ', rating ' + opp.rating + ')!');
   await runPvp(me, opp, 'random');
 });
-$('btnSwitch').addEventListener('click', () => { state.activeId = null; unlockedPins.clear(); if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+$('btnSwitch').addEventListener('click', () => { state.activeId = null; if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 /* Collapsing HUD: on sticky (mobile) layouts, scrolling down shrinks the
    character card to a one-line mini bar; scrolling back up restores it. */
 let hudMiniOn = false;
@@ -1086,10 +1078,10 @@ $('fabMenuClose').addEventListener('click', closeFabMenu);
 $('fabMenu').addEventListener('click', e => { if (e.target === $('fabMenu')) closeFabMenu(); });
 $('btnRegister').addEventListener('click', () => doAuth(true));
 $('btnLogin').addEventListener('click', () => doAuth(false));
-$('btnLogout').addEventListener('click', () => { setSession(null); unlockedPins.clear(); toast('Logged out.'); renderAccount(); renderAll(); });
+$('btnLogout').addEventListener('click', () => { setSession(null); toast('Logged out.'); renderAccount(); renderAll(); });
 /* In-page confirm/prompt modal. Native window.confirm()/prompt() are
    auto-dismissed by automated browsers (which silently cancels the action),
-   so EVERY confirmation and PIN entry in the game goes through this modal
+   so EVERY confirmation in the game goes through this modal
    with regular buttons instead. */
 let confirmResolver = null;
 let confirmIsInput = false;
@@ -1122,26 +1114,6 @@ $('confirmModal').addEventListener('click', e => { if (e.target === $('confirmMo
 $('confirmInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('btnConfirmYes').click(); } if (e.key === 'Escape') $('btnConfirmNo').click(); });
 $('btnCloseProfile').addEventListener('click', () => $('profileModal').classList.add('hidden'));
 $('profileModal').addEventListener('click', e => { if (e.target === $('profileModal')) $('profileModal').classList.add('hidden'); });
-$('btnPin').addEventListener('click', async () => {
-  const me = active(); if (!me) return; normalizeFighter(me);
-  if (me.pinHash) {
-    const cur = await promptAsync('Enter ' + me.name + '’s current PIN:', { password: true, placeholder: 'Current PIN' });
-    if (cur === null) return;
-    if (pinHash(String(cur).trim()) !== me.pinHash) { toast('Wrong current PIN.'); return; }
-  }
-  const next = await promptAsync('Set a new PIN for ' + me.name + ' (4–6 digits). Leave empty to remove PIN protection:', { password: true, placeholder: 'New PIN (or empty)' });
-  if (next === null) return;
-  const p = String(next).trim();
-  if (p && !/^\d{4,6}$/.test(p)) { toast('PIN must be 4–6 digits.'); return; }
-  me.pinHash = p ? pinHash(p) : null;
-  toast(p ? '🔒 PIN set for ' + me.name + ' — the PLAY button for this fighter now asks for it.' : 'PIN removed for ' + me.name + '.');
-  await persistFighter(me); renderAll();
-});
 $('btnRefreshRemote').addEventListener('click', refreshRemote);
-$('btnExportOne').addEventListener('click', () => {
-  const me = active(); if (!me) return;
-  const blob = new Blob([JSON.stringify({ fighters: [me], history: state.history }, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'arenascape-' + me.name.replace(/\s+/g, '-').toLowerCase() + '.json'; a.click(); URL.revokeObjectURL(a.href);
-});
 /* Boot */
 (async function boot() { const vt = $('versionTag'); if (vt) vt.textContent = 'v' + GAME_VERSION; fillSelects(); await initRemote(); await autoLinkFighters(); renderAll(); })();
