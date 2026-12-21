@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '1.8.4';
+const GAME_VERSION = '2.0.0';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -308,7 +308,7 @@ function renderAccount() {
   const logged = Boolean(sessionUser);
   $('accountStatus').innerHTML = logged
     ? 'Logged in as <strong>' + esc(sessionUser) + '</strong> — fighters you create are owned by your account, and only you can press PLAY for them.'
-    : (remoteMode ? 'Not logged in. Register or log in to own fighters: only the owner account can press PLAY for an owned fighter. Anyone can 👁 View any fighter.' : 'Accounts need the server connection — in local mode fighters live in this browser only.');
+    : (remoteMode ? 'Not logged in. Register or log in to own fighters: only the owner account can press PLAY for an owned fighter. Fighter profiles are private — view them from the Hall of Fame, or scout fighters you have dueled in PvP.' : 'Accounts need the server connection — in local mode fighters live in this browser only.');
   $('btnLogout').classList.toggle('hidden', !logged);
   $('btnLogin').classList.toggle('hidden', logged);
   $('btnRegister').classList.toggle('hidden', logged);
@@ -475,10 +475,20 @@ function viewFighter(id) {
     '<p class="muted small">' + (f.owner ? 'Owner: ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') : 'Unclaimed fighter — anyone can play it; a logged-in player can claim it from the HUD while playing it.') + '</p>';
   $('profileModal').classList.remove('hidden');
 }
+/* Character privacy (v2.0.0): the Lobby no longer browses the whole board.
+   Logged-in players see only their own fighters plus unclaimed ones (the
+   claim flow); logged-out visitors see only fighters saved in this browser.
+   Everyone else's profile is reachable from the Hall of Fame, or from the
+   PvP tab once you have dueled them. */
+function lobbyFighters() {
+  if (!remoteMode) return state.fighters;
+  if (sessionUser) return remoteFightersCache.filter(f => !f.owner || f.owner === sessionUser);
+  return state.fighters;
+}
 function renderLobby() {
-  const list = allFighters();
+  const list = lobbyFighters();
   $('fighterList').innerHTML = list.length ? list.map(f => fighterCard(f, true)).join('') : '<p class="muted">No fighters yet — create your first one below.</p>';
-  document.querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', async () => {
+  $('fighterList').querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', async () => {
     const f = list.find(x => x.id === b.getAttribute('data-play')); if (!f) return;
     if (f.pinHash && !unlockedPins.has(f.id)) {
       const entered = await promptAsync('🔒 This fighter is PIN-protected. Enter the PIN for ' + f.name + ':', { password: true, placeholder: 'PIN' });
@@ -488,7 +498,7 @@ function renderLobby() {
     }
     state.activeId = f.id; if (!remoteMode) saveLocal(); renderAll();
   }));
-  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewFighter(b.getAttribute('data-view'))));
+  $('fighterList').querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewFighter(b.getAttribute('data-view'))));
 }
 function winChance(me, opp) {
   if (!me || me.hp <= 0) return 0;
@@ -603,31 +613,57 @@ async function enchantItem(id) {
   await persistFighter(me); renderAll();
 }
 function rankedBoard() {
-  const players = allFighters().map(f => ({ name: f.name, level: f.level, fame: f.fame, rating: f.rating, charClass: classById(f.charClass).name, clanTag: f.clanTag, pvpWins: f.pvpWins, pvpLosses: f.pvpLosses, player: true, gilded: isGilded(f) }));
+  const players = allFighters().map(f => ({ id: f.id, name: f.name, level: f.level, fame: f.fame, rating: f.rating, charClass: classById(f.charClass).name, clanTag: f.clanTag, pvpWins: f.pvpWins, pvpLosses: f.pvpLosses, player: true, gilded: isGilded(f) }));
   return players.sort((a, b) => b.rating - a.rating || b.fame - a.fame);
 }
-function boardTable(rows, includeLegends) {
+function boardTable(rows, includeLegends, includeView) {
   let all = rows.slice();
   if (includeLegends) all = all.concat(LEGENDS.map(l => ({ name: l.name, level: l.level, fame: l.fame, rating: l.rating, charClass: 'Legend', clanTag: null, pvpWins: '-', pvpLosses: '-', player: false }))).sort((a, b) => b.rating - a.rating || b.fame - a.fame);
   if (!all.length) return '<p class="muted">No fighters on the board yet.</p>';
-  return '<table><tr><th>#</th><th>Fighter</th><th>Lvl</th><th>Class</th><th>Clan</th><th>Rating</th><th>Fame</th><th>PvP</th></tr>' +
-    all.map((r, i) => '<tr><td>' + (i + 1) + (i === 0 ? ' 👑' : '') + '</td><td>' + (r.gilded ? '<span class="gilded">' + esc(r.name) + ' ✨</span>' : esc(r.name)) + (r.player ? '' : ' <span class="muted">(legend)</span>') + '</td><td>' + r.level + '</td><td>' + esc(r.charClass) + '</td><td>' + (r.clanTag ? '[' + esc(r.clanTag) + ']' : '—') + '</td><td>' + r.rating + '</td><td>' + r.fame + '</td><td>' + r.pvpWins + 'W/' + r.pvpLosses + 'L</td></tr>').join('') + '</table>';
+  return '<table><tr><th>#</th><th>Fighter</th><th>Lvl</th><th>Class</th><th>Clan</th><th>Rating</th><th>Fame</th><th>PvP</th>' + (includeView ? '<th></th>' : '') + '</tr>' +
+    all.map((r, i) => '<tr><td>' + (i + 1) + (i === 0 ? ' 👑' : '') + '</td><td>' + (r.gilded ? '<span class="gilded">' + esc(r.name) + ' ✨</span>' : esc(r.name)) + (r.player ? '' : ' <span class="muted">(legend)</span>') + '</td><td>' + r.level + '</td><td>' + esc(r.charClass) + '</td><td>' + (r.clanTag ? '[' + esc(r.clanTag) + ']' : '—') + '</td><td>' + r.rating + '</td><td>' + r.fame + '</td><td>' + r.pvpWins + 'W/' + r.pvpLosses + 'L</td>' + (includeView ? '<td>' + (r.player && r.id ? '<button class="btn" data-view="' + r.id + '">👁 View</button>' : '') + '</td>' : '') + '</tr>').join('') + '</table>';
 }
 function pvpBlockReason(me, defender) {
   if (defender.level < 3) return defender.name + ' is under new-fighter protection (below level 3) and cannot be dueled yet.';
   if (Math.abs(me.level - defender.level) > 5) return 'Duels are limited to fighters within 5 levels of you (you are level ' + me.level + ', ' + defender.name + ' is level ' + defender.level + ').';
   return null;
 }
+/* Scouted fighters (v2.0.0): a rival's profile unlocks once you have a
+   completed PvP match against them — win or lose, attacker or defender.
+   Remote mode asks the server for the active fighter's PvP opponent names
+   (cached per fighter); local mode reads them from this browser's history. */
+let scoutedCache = { fighterId: null, names: new Set() };
+function scoutedNames(me) {
+  if (!remoteMode) {
+    return new Set(state.history.filter(h => h.type === 'pvp' && h.opponent).map(h => h.opponent));
+  }
+  if (scoutedCache.fighterId !== me.id) {
+    scoutedCache = { fighterId: me.id, names: new Set() };
+    const id = me.id;
+    api('/pvp/opponents?fighterId=' + encodeURIComponent(id)).then(d => {
+      if (scoutedCache.fighterId === id && d && Array.isArray(d.opponents)) {
+        scoutedCache.names = new Set(d.opponents);
+        const m = active(); if (m && m.id === id) renderPvp(m);
+      }
+    }).catch(() => {});
+  }
+  return scoutedCache.names;
+}
 function renderPvp(me) {
+  const scouted = scoutedNames(me);
   const rivals = allFighters().filter(f => f.id !== me.id);
   $('rivalList').innerHTML = rivals.length ? rivals.map(f =>
-    '<div class="fighter"><div><strong>' + gildedName(f) + '</strong> <span class="muted small">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · 🎖️ ' + f.rating + ' · 🏆 ' + f.fame + (f.atInn ? ' · 🛡️ at Inn (protected)' : '') + (f.level < 3 ? ' · 🌱 new-fighter protection' : '') + '</span></div>' +
-    '<span class="row wrap"><button class="btn" data-duel="' + f.id + '"' + (f.atInn || pvpBlockReason(me, f) ? ' disabled' : '') + '>Duel (2 turns)</button><button class="btn" data-view="' + f.id + '">👁 View</button></span></div>').join('') : '<p class="muted">No rivals yet — add a profile below, import a friend’s save, or (in remote mode) wait for other players to join.</p>';
-  document.querySelectorAll('[data-duel]').forEach(b => b.addEventListener('click', () => pvpDuel(b.getAttribute('data-duel'))));
-  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewFighter(b.getAttribute('data-view'))));
+    '<div class="fighter"><div><strong>' + gildedName(f) + '</strong> <span class="muted small">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L' + (f.atInn ? ' · 🛡️ at Inn (protected)' : '') + (f.level < 3 ? ' · 🌱 new-fighter protection' : '') + '</span></div>' +
+    '<span class="row wrap"><button class="btn" data-duel="' + f.id + '"' + (f.atInn || pvpBlockReason(me, f) ? ' disabled' : '') + '>Duel (2 turns)</button>' + (scouted.has(f.name) ? '<button class="btn" data-view="' + f.id + '">👁 View</button>' : '') + '</span></div>').join('') : '<p class="muted">No rivals yet — add a profile below, or (in remote mode) wait for other players to join.</p>';
+  $('rivalList').querySelectorAll('[data-duel]').forEach(b => b.addEventListener('click', () => pvpDuel(b.getAttribute('data-duel'))));
+  $('rivalList').querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewFighter(b.getAttribute('data-view'))));
   $('rankBoard').innerHTML = boardTable(rankedBoard(), false);
 }
-function renderHall() { $('hallList').innerHTML = boardTable(rankedBoard(), true); }
+function renderHall() {
+  // Hall of Fame fighters are public figures: full profiles stay viewable here.
+  $('hallList').innerHTML = boardTable(rankedBoard(), true, true);
+  $('hallList').querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewFighter(b.getAttribute('data-view'))));
+}
 function renderHistory() {
   $('historyList').innerHTML = state.history.length ? state.history.map(h => '<div class="fighter"><div>' + esc(h.text) + '</div><span class="muted small">' + esc(h.when || '') + '</span></div>').join('') : '<p class="muted">No bouts yet.</p>';
 }
@@ -641,6 +677,7 @@ async function arenaFight(idx) {
   const opp = OPPONENTS[idx];
   const t = opp.turns || 1;
   if (t >= 2 && !await confirmAsync('Fight ' + opp.name + '? This costs ' + t + ' turns.\n' + opp.name + ': Lvl ' + opp.level + ' · HP ' + opp.hp + ' · ATK ' + opp.attack + ' / STR ' + opp.strength + ' / DEF ' + opp.defense + '.', 'Fight')) return;
+  if (remoteMode) { await arenaFightRemote(idx, opp, t); return; }
   const lvlBefore = me.level;
   if (!spendTurns(me, t)) { renderAll(); return; }
   const r = simulateFight(me, opp, false);
@@ -672,6 +709,9 @@ async function arenaFight(idx) {
   if (!remoteMode) { /* recordFight already saved */ }
   if (me.level > lvlBefore) toast('⭐ Level up! ' + me.name + ' is now level ' + me.level + ' — fully healed.');
   renderAll();
+  showArenaRecap(idx, t, log);
+}
+function showArenaRecap(idx, t, log) {
   const foughtBtn = document.querySelector('[data-arena="' + idx + '"]');
   showInlineLog(foughtBtn ? foughtBtn.closest('.opp') : null, log.join('\n'));
   const recap = document.querySelector('.inline-recap');
@@ -683,6 +723,28 @@ async function arenaFight(idx) {
     recap.appendChild(document.createElement('br'));
     recap.appendChild(b);
   }
+}
+/* Remote mode (v2.0.0): the server rolls the bout and applies the result —
+   the client just renders the returned fighter and recap. No local sim, no
+   client-side fight logging (the server already wrote the log row). */
+async function arenaFightRemote(idx, opp, t) {
+  const me = active(); if (!me) return;
+  const lvlBefore = me.level;
+  setBusy(true);
+  let data;
+  try {
+    data = await api('/arena/fight', { method: 'POST', body: JSON.stringify({ fighterId: me.id, opponentName: opp.name }) });
+  } catch (e) {
+    toast(e.message);
+    return;
+  } finally { setBusy(false); }
+  if (!data || !data.fighter || !Array.isArray(data.log)) { toast('The arena returned an unexpected result — try again.'); return; }
+  state.history.unshift({ type: 'arena', opponent: opp.name, won: data.won, text: (data.won ? 'Beat ' : 'Lost to ') + opp.name + ' in ' + data.rounds + ' rounds', when: new Date().toLocaleString() });
+  state.history = state.history.slice(0, 50);
+  await refreshRemote();
+  const updated = active();
+  if (updated && updated.level > lvlBefore) toast('⭐ Level up! ' + updated.name + ' is now level ' + updated.level + ' — fully healed.');
+  showArenaRecap(idx, t, data.log);
 }
 async function buyItem(id) {
   if (busy) return;
@@ -745,7 +807,8 @@ async function runPvp(me, defender, source) {
     const mLocal = localFighter(me.id); if (mLocal && mLocal !== me) Object.assign(mLocal, me);
     saveLocal();
   }
-  state.history.unshift({ type: 'pvp', text: 'PvP: ' + me.name + ' vs ' + defender.name + ' — ' + winner.name + ' won', when: new Date().toLocaleString() });
+  if (remoteMode && scoutedCache.fighterId === me.id) scoutedCache.names.add(defender.name);
+  state.history.unshift({ type: 'pvp', opponent: defender.name, text: 'PvP: ' + me.name + ' vs ' + defender.name + ' — ' + winner.name + ' won', when: new Date().toLocaleString() });
   if (!remoteMode) saveLocal();
   renderAll();
   let anchor = null;

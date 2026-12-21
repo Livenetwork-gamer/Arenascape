@@ -9,6 +9,8 @@
 //   GET    /fighters/:id                     get one fighter
 //   PUT    /fighters/:id                     replace/update a fighter
 //   POST   /fights                           record an arena fight + log entry
+//   POST   /arena/fight  { fighterId, opponentName }  server-run arena bout
+//   GET    /pvp/opponents?fighterId=         names a fighter has PvP'd (scout list)
 //   GET    /leaderboard                      rank board (rating desc, fame desc)
 //   GET    /pvp/random-opponent?fighterId=   random matchmaking (query version)
 //   POST   /pvp/matchmake  { fighterId }     random matchmaking (POST version)
@@ -129,6 +131,143 @@ async function earnedSince(env, fighterId, since) {
   }
   return { fame, wins };
 }
+// --- Server-authoritative arena combat (v2.0.0) ---
+// Ported from js/game.js EXACTLY — same OPPONENTS / SHOP data, same
+// simulateFight math, same reward pipeline (fatigue taper with fame never
+// tapered, buffs, prestige multiplier, level-ups) — so in remote mode the
+// server, not the browser, decides arena outcomes and applies them.
+const SRV_MAX_TURNS = 12;
+const SRV_TURN_REGEN_MS = 5 * 60 * 1000; // 1 turn every 5 minutes
+const SRV_FATIGUE_RESET_MS = 4 * 60 * 60 * 1000; // 4 hours
+const SRV_OPPONENTS = [
+  { name: 'Pit-Rat Pell', level: 1, hp: 12, attack: 3, strength: 3, defense: 1, gold: 25, xp: 30, fame: 5 },
+  { name: 'Brawlin’ Bram', level: 2, hp: 18, attack: 4, strength: 4, defense: 2, gold: 35, xp: 45, fame: 8 },
+  { name: 'Sister Needle', level: 3, hp: 24, attack: 6, strength: 5, defense: 3, gold: 50, xp: 65, fame: 12 },
+  { name: 'Captain Rook', level: 4, hp: 32, attack: 7, strength: 7, defense: 4, gold: 70, xp: 90, fame: 18 },
+  { name: 'The Pale Duelist', level: 5, hp: 40, attack: 9, strength: 8, defense: 5, gold: 95, xp: 120, fame: 25 },
+  { name: 'Og the Mountain', level: 6, hp: 55, attack: 10, strength: 11, defense: 6, gold: 130, xp: 160, fame: 35 },
+  { name: 'Lady Vex', level: 8, hp: 68, attack: 13, strength: 12, defense: 8, gold: 180, xp: 220, fame: 50 },
+  { name: 'The Arena Champion', level: 10, hp: 90, attack: 16, strength: 15, defense: 10, gold: 300, xp: 350, fame: 90 },
+  { name: 'Ironjaw Ogre', level: 6, hp: 110, attack: 14, strength: 13, defense: 7, gold: 150, xp: 190, fame: 40, turns: 2 },
+  { name: 'Thornback Mauler', level: 9, hp: 160, attack: 18, strength: 17, defense: 10, gold: 240, xp: 300, fame: 65, turns: 2 },
+  { name: 'Storm Herald Kael', level: 13, hp: 275, attack: 35, strength: 33, defense: 18, gold: 375, xp: 475, fame: 100, turns: 3 },
+  { name: 'Dread Knight Morvain', level: 16, hp: 400, attack: 45, strength: 43, defense: 25, gold: 600, xp: 750, fame: 163, turns: 3 },
+  { name: 'Ancient Wyrm Ssyth', level: 22, hp: 1719, attack: 219, strength: 206, defense: 113, gold: 2344, xp: 2969, fame: 625, turns: 5 },
+  { name: 'Ragnok, the Pit God', level: 28, hp: 2500, attack: 281, strength: 269, defense: 156, gold: 3750, xp: 4688, fame: 1019, turns: 5 }
+];
+const SRV_SHOP = [
+  { id: 'training-sword', name: 'Training Sword', slot: 'weapon', price: 30, bonus: { attack: 1 } },
+  { id: 'iron-sword', name: 'Iron Sword', slot: 'weapon', price: 90, bonus: { attack: 3 } },
+  { id: 'steel-longsword', name: 'Steel Longsword', slot: 'weapon', price: 220, bonus: { attack: 5, strength: 1 } },
+  { id: 'champions-blade', name: 'Champion’s Blade', slot: 'weapon', price: 520, bonus: { attack: 8, strength: 3 } },
+  { id: 'padded-armor', name: 'Padded Armor', slot: 'armor', price: 30, bonus: { defense: 1 } },
+  { id: 'chainmail', name: 'Chainmail', slot: 'armor', price: 100, bonus: { defense: 3 } },
+  { id: 'plate-armor', name: 'Plate Armor', slot: 'armor', price: 260, bonus: { defense: 6 } },
+  { id: 'dragonscale', name: 'Dragonscale Armor', slot: 'armor', price: 600, bonus: { defense: 9, hp: 10 } },
+  { id: 'power-amulet', name: 'Amulet of Power', slot: 'amulet', price: 150, bonus: { strength: 3 } },
+  { id: 'giants-belt', name: 'Giant’s Belt', slot: 'amulet', price: 200, bonus: { hp: 15 } },
+  { id: 'swift-boots', name: 'Swift Boots', slot: 'boots', price: 120, bonus: { attack: 2, defense: 1 } },
+  { id: 'titans-grips', name: 'Titan’s Grips', slot: 'amulet', price: 420, bonus: { strength: 5, attack: 2 } },
+  { id: 'heralds-striders', name: 'Herald’s Striders', slot: 'boots', price: 1600, bonus: { attack: 9, defense: 7 }, legendary: true },
+  { id: 'stormherald-plate', name: 'Stormherald Plate', slot: 'armor', price: 2400, bonus: { defense: 15, hp: 30 }, legendary: true },
+  { id: 'wyrmfang-blade', name: 'Wyrmfang Blade', slot: 'weapon', price: 2500, bonus: { attack: 18, strength: 8 }, legendary: true },
+  { id: 'heart-of-the-wyrm', name: 'Heart of the Wyrm', slot: 'amulet', price: 3000, bonus: { strength: 16, hp: 50 }, legendary: true },
+  { id: 'aegis-of-the-pit-god', name: 'Aegis of the Pit God', slot: 'armor', price: 4800, bonus: { defense: 24, hp: 70 }, legendary: true },
+  { id: 'godslayer', name: 'Godslayer', slot: 'weapon', price: 5000, bonus: { attack: 28, strength: 16 }, legendary: true }
+];
+function srvNormalize(f) {
+  if (!f) return f;
+  if (f.turnCapBonus == null) f.turnCapBonus = 0;
+  if (!f.enchants) f.enchants = {};
+  if (!f.potions) f.potions = { draught: 0, tonic: 0, charm: 0 };
+  if (!f.buffs) f.buffs = { xpFights: 0, goldDoubleNext: false, suiteFights: 0 };
+  if (f.prestige == null) f.prestige = 0;
+  if (f.gildedUntil == null) f.gildedUntil = 0;
+  if (f.pinHash === undefined) f.pinHash = null;
+  if (!f.fatigue) f.fatigue = {};
+  if (f.owner === undefined) f.owner = null;
+  return f;
+}
+function srvPrimaryBonusKey(item) {
+  let best = null, bestVal = -1;
+  Object.entries(item.bonus || {}).forEach(([k, v]) => { if (v > bestVal) { bestVal = v; best = k; } });
+  return best;
+}
+function srvEffectiveStats(f) {
+  const s = { attack: f.attack, strength: f.strength, defense: f.defense, maxHp: f.maxHp };
+  Object.values(f.equipped || {}).forEach(itemId => {
+    const item = SRV_SHOP.find(i => i.id === itemId);
+    if (!item) return;
+    if (item.bonus.attack) s.attack += item.bonus.attack;
+    if (item.bonus.strength) s.strength += item.bonus.strength;
+    if (item.bonus.defense) s.defense += item.bonus.defense;
+    if (item.bonus.hp) s.maxHp += item.bonus.hp;
+    const ench = (f.enchants && f.enchants[itemId]) || 0;
+    if (ench > 0) {
+      const pk = srvPrimaryBonusKey(item);
+      if (pk === 'attack') s.attack += ench;
+      else if (pk === 'strength') s.strength += ench;
+      else if (pk === 'defense') s.defense += ench;
+      else if (pk === 'hp') s.maxHp += ench;
+    }
+  });
+  return s;
+}
+function srvFatigueMult(count) { return count >= 10 ? 0.25 : count >= 6 ? 0.5 : count >= 3 ? 0.75 : 1; }
+function srvFatigueInfo(f, opp) {
+  if (!f || !f.fatigue) return { mult: 1, count: 0 };
+  const fe = f.fatigue[opp.name];
+  if (!fe || (Date.now() - (fe.last || 0)) > SRV_FATIGUE_RESET_MS) return { mult: 1, count: 0 };
+  return { mult: srvFatigueMult(fe.count), count: fe.count };
+}
+function srvMaxTurnsFor(f) { return SRV_MAX_TURNS + (f.turnCapBonus || 0); }
+function srvPrestigeMult(f) { return 1 + 0.1 * (f.prestige || 0); }
+function srvRegenTurns(f) {
+  if (!f) return;
+  const cap = srvMaxTurnsFor(f);
+  if (f.turns >= cap) { f.lastTurnAt = Date.now(); return; }
+  const elapsed = Date.now() - (f.lastTurnAt || Date.now());
+  const gained = Math.floor(elapsed / SRV_TURN_REGEN_MS);
+  if (gained > 0) { f.turns = Math.min(cap, f.turns + gained); f.lastTurnAt = Date.now(); }
+}
+function srvGainXp(f, amount, log) {
+  f.xp += amount;
+  let need = f.level * 100;
+  while (f.xp >= need) {
+    f.xp -= need; f.level += 1; f.maxHp += 4; f.hp = srvEffectiveStats(f).maxHp; need = f.level * 100;
+    if (log) log.push('⭐ LEVEL UP! ' + f.name + ' is now level ' + f.level + '. Max HP increased, fully healed.');
+  }
+}
+// Same math as the client's simulateFight with defenderIsPlayer = false:
+// hit = ATK roll vs DEF; damage = STR x (0.5-1.5) - 35% DEF, min 1;
+// attacker strikes first; 200-round cap.
+function srvSimulateFight(attacker, defender) {
+  const aS = srvEffectiveStats(attacker);
+  const dS = defender;
+  let aHp = attacker.hp, dHp = defender.hp;
+  const log = [];
+  log.push('⚔️ ' + attacker.name + ' (HP ' + aHp + ') vs ' + defender.name + ' (HP ' + dHp + ')');
+  let round = 0;
+  while (aHp > 0 && dHp > 0 && round < 200) {
+    round++;
+    // attacker strikes
+    if (Math.random() * 20 + aS.attack > Math.random() * 20 + (dS.defense || 0)) {
+      const dmg = Math.max(1, Math.round((aS.strength * (0.5 + Math.random())) - (dS.defense || 0) * 0.35));
+      dHp -= dmg; log.push('Round ' + round + ': ' + attacker.name + ' hits for ' + dmg + '. (' + Math.max(0, dHp) + ' HP left)');
+    } else log.push('Round ' + round + ': ' + attacker.name + ' misses.');
+    if (dHp <= 0) break;
+    // defender strikes
+    const dAtk = defender.attack;
+    const dStr = defender.strength;
+    if (Math.random() * 20 + dAtk > Math.random() * 20 + aS.defense) {
+      const dmg = Math.max(1, Math.round((dStr * (0.5 + Math.random())) - aS.defense * 0.35));
+      aHp -= dmg; log.push('Round ' + round + ': ' + defender.name + ' hits for ' + dmg + '. (' + Math.max(0, aHp) + ' HP left)');
+    } else log.push('Round ' + round + ': ' + defender.name + ' misses.');
+  }
+  const won = dHp <= 0 && aHp > 0;
+  return { won, attackerHpLeft: Math.max(0, aHp), defenderHpLeft: Math.max(0, dHp), rounds: round, log };
+}
+
 // Random matchmaking: eligible = not the requester, not resting at the Inn,
 // HP > 0. Prefer fighters near the requester's level/rating: sort by
 // closeness, take the nearer half, then pick randomly inside that pool so
@@ -244,11 +383,87 @@ export default {
         return json({ ok: true }, 201);
       }
 
+      if (path === '/arena/fight' && request.method === 'POST') {
+        const b = await request.json();
+        if (!b.fighterId) return json({ error: 'fighterId is required' }, 400);
+        if (!b.opponentName) return json({ error: 'opponentName is required' }, 400);
+        const fighter = await getFighter(env, b.fighterId);
+        if (!fighter) return json({ error: 'fighter not found' }, 404);
+        const nameBan = await getBan(env, 'name', fighter.name);
+        if (nameBan) return json({ error: nameBan }, 403);
+        const opp = SRV_OPPONENTS.find(o => o.name === b.opponentName);
+        if (!opp) return json({ error: 'Unknown opponent.' }, 400);
+        srvNormalize(fighter);
+        if (fighter.atInn) return json({ error: 'You are checked in at the Red Dragon Inn — check out to fight.' }, 400);
+        if (fighter.hp <= 0) return json({ error: 'You are knocked out — rest at the Red Dragon Inn first.' }, 400);
+        srvRegenTurns(fighter);
+        const cost = opp.turns || 1;
+        if (fighter.turns < cost) return json({ error: 'Not enough turns (' + fighter.turns + '/' + cost + '). Turns regenerate 1 every 5 minutes, or rest at the Inn.' }, 400);
+        // Second-resolution timestamps make a millisecond comparison leaky,
+        // so check for any fight row inside the last ~2 seconds directly.
+        const recent = await env.DB.prepare("SELECT id FROM fights WHERE fighter_id = ? AND created_at > datetime('now','-2 seconds') LIMIT 1").bind(fighter.id).first();
+        if (recent) {
+          return json({ error: 'Too fast: fights are limited to one per second per fighter.' }, 429);
+        }
+        // Server rolls the bout and applies the full client reward pipeline.
+        fighter.turns -= cost;
+        const r = srvSimulateFight(fighter, opp);
+        const log = r.log.slice();
+        fighter.hp = r.attackerHpLeft;
+        if (r.won) {
+          fighter.wins++;
+          // Diminishing returns (v1.6.0): gold & XP taper per opponent,
+          // fame never does — identical to the client's arenaFight.
+          const fe = srvFatigueInfo(fighter, opp);
+          let g = Math.round(opp.gold * fe.mult), x = Math.round(opp.xp * fe.mult);
+          fighter.fatigue[opp.name] = { count: fe.count + 1, last: Date.now() };
+          const notes = [];
+          if (fe.mult < 1) notes.push('🌾 Diminishing returns: ' + opp.name + ' is farmed out — gold & XP at ' + Math.round(fe.mult * 100) + '% (win #' + (fe.count + 1) + ' in the recent window; resets after 4h away).');
+          if (fighter.buffs.goldDoubleNext) { g *= 2; fighter.buffs.goldDoubleNext = false; notes.push('✨ Golden Charm doubled the gold!'); }
+          if (fighter.buffs.suiteFights > 0) { g = Math.round(g * 1.25); x = Math.round(x * 1.25); fighter.buffs.suiteFights--; notes.push('🛋️ Luxury Suite bonus: +25% gold & XP.'); }
+          if (fighter.buffs.xpFights > 0) { x = Math.round(x * 1.5); fighter.buffs.xpFights--; notes.push('🧪 XP Tonic: +50% XP.'); }
+          const pm = srvPrestigeMult(fighter);
+          if (pm > 1) { g = Math.round(g * pm); x = Math.round(x * pm); notes.push('👑 Prestige bonus applied (+' + Math.round(fighter.prestige * 10) + '%).'); }
+          fighter.gold += g; fighter.fame += opp.fame;
+          log.push('🏆 Victory! +' + g + ' gold, +' + opp.fame + ' fame, +' + x + ' XP.');
+          notes.forEach(n => log.push(n));
+          srvGainXp(fighter, x, log);
+        } else { fighter.losses++; log.push('💀 Defeat. Heal at the Red Dragon Inn and try a weaker opponent.'); }
+        await env.DB.prepare('INSERT INTO fights (fighter_id,type,opponent,won,text) VALUES (?,?,?,?,?)')
+          .bind(fighter.id, 'arena', opp.name, r.won ? 1 : 0, (r.won ? 'Beat ' : 'Lost to ') + opp.name + ' in ' + r.rounds + ' rounds').run();
+        // Advance the _srv watermark exactly like the PUT guard does: by
+        // everything the log proves was earned since the old watermark.
+        // (Second-resolution timestamps can tie with the row just inserted;
+        // if earnedSince could not see this fight, credit it directly.)
+        const wm = fighter._srv;
+        if (wm && typeof wm.fame === 'number' && typeof wm.wins === 'number' && wm.at) {
+          const earned = await earnedSince(env, fighter.id, wm.at);
+          let ef = earned.fame, ew = earned.wins;
+          const row = await env.DB.prepare('SELECT created_at FROM fights WHERE fighter_id = ? ORDER BY id DESC LIMIT 1').bind(fighter.id).first();
+          const counted = row && String(row.created_at) > wm.at;
+          if (!counted && r.won) { ef += ARENA_FAME[opp.name] || 0; ew += 1; }
+          fighter._srv = { fame: wm.fame + ef, wins: wm.wins + ew, at: nowStamp() };
+        } else {
+          fighter._srv = { fame: fighter.fame | 0, wins: totalWins(fighter), at: nowStamp() };
+        }
+        const saved = await upsertFighter(env, fighter);
+        await recordIp(env, fighter.id, clientIp);
+        return json({ fighter: saved, won: r.won, rounds: r.rounds, log });
+      }
+
       if (path === '/leaderboard' && request.method === 'GET') {
         const { results } = await env.DB.prepare('SELECT * FROM fighters ORDER BY rating DESC, fame DESC').all();
         return json((results || []).map(rowToFighter).map((f, i) => Object.assign({ rank: i + 1 }, f)));
       }
 
+      if (path === '/pvp/opponents' && request.method === 'GET') {
+        const fighterId = url.searchParams.get('fighterId');
+        if (!fighterId) return json({ error: 'fighterId query param is required' }, 400);
+        const me = await getFighter(env, fighterId);
+        if (!me) return json({ error: 'fighter not found' }, 404);
+        const { results } = await env.DB.prepare("SELECT DISTINCT opponent FROM fights WHERE fighter_id = ? AND type = 'pvp'").bind(fighterId).all();
+        return json({ opponents: (results || []).map(r => r.opponent).filter(Boolean) });
+      }
       if (path === '/pvp/random-opponent' && request.method === 'GET') {
         const fighterId = url.searchParams.get('fighterId');
         if (!fighterId) return json({ error: 'fighterId query param is required' }, 400);

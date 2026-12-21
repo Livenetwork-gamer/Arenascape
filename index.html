@@ -67,13 +67,14 @@
         <button id="btnRegister" class="btn">Register</button>
         <button id="btnLogout" class="btn ghost hidden">Log Out</button>
       </div>
-      <p class="muted small">Owning a fighter means only your account can press PLAY for it — everyone can still 👁 View any fighter's profile. Passwords are hashed (SHA-256) before they leave your browser. This is a friendly fan game with a lightweight login, not a bank vault: don't reuse an important password.</p>
+      <p class="muted small">Owning a fighter means only your account can press PLAY for it. Fighter profiles are private: they're viewable from the Hall of Fame, and anyone you've dueled in PvP can be scouted from the PvP tab. Passwords are hashed (SHA-256) before they leave your browser. This is a friendly fan game with a lightweight login, not a bank vault: don't reuse an important password.</p>
     </div>
     <hr>
-    <p class="muted">Pick a saved fighter to play, import a save file, or create a new one. New fighters start <strong>safe at the Red Dragon Inn</strong> — check out when you're ready to fight. Set a PIN on a fighter so only you can press PLAY for them. New to the game? Open the <strong>Help</strong> tab in-game for the full rules.</p>
+    <p class="muted">Pick one of your fighters to play, or create a new one. Other players' fighters are private and no longer listed here — find them on the <strong>Hall of Fame</strong>, and scout anyone you've dueled from the <strong>PvP</strong> tab. New fighters start <strong>safe at the Red Dragon Inn</strong> — check out when you're ready to fight. Set a PIN on a fighter so only you can press PLAY for them. New to the game? Open the <strong>Help</strong> tab in-game for the full rules.</p>
     <details class="patchnotes">
       <summary>📜 Patch Notes</summary>
       <div class="muted small">
+        <p><strong>v2.0.0 — Dec 21, 2026:</strong> Server-side arena combat + character privacy. Arena bouts are now rolled and applied by the server itself (same combat math, same rewards — fatigue taper, buffs, prestige and level-ups included), so a result the server didn't produce can't be saved. And fighters are private now: the Lobby lists only your own fighters (plus unclaimed ones you can claim); other players' profiles are viewable from the <strong>Hall of Fame</strong>, and anyone you have dueled in PvP can be scouted from the PvP tab. Rival rows now show just name, level and PvP record until you've fought them.</p>
         <p><strong>v1.8.4 — Dec 21, 2026:</strong> Fair-play enforcement — a fighter caught with forged results has been removed from the board and banned. The server now keeps a banned-players record and enforces bans by name, account, and connection; banned names are rejected at creation with the ban reason shown. Server error messages (like a ban notice) now display properly in the game instead of a generic failure.</p>
         <p><strong>v1.8.3 — Dec 21, 2026:</strong> Fair-play update — the server now verifies every fighter's fame and win totals against the fights actually recorded in the arena log, so results can't be forged: new fighters start clean, saves that claim more than the log proves are rejected, "wins" against the raid bosses (designed to be unbeatable) are refused, and fights are rate-limited per fighter. Also removed the JSON save import — with a shared server board, fighters are created in the Lobby. Export is unchanged.</p>
         <p><strong>v1.8.2 — Dec 20, 2026:</strong> Confirmations rebuilt — the game no longer uses native browser confirm()/prompt() popups anywhere (some browsers and automated players auto-dismiss those, which silently cancelled the action). Selling, big purchases, boss fights, Prestige, clan founding, turn upgrades, claiming, duplicate names, and PIN entry now all use an in-page modal with real buttons. Same prompts, same wording — they just always work.</p>
@@ -247,11 +248,11 @@
         <h3>Challenge a Rival</h3>
         <div id="rivalList" class="fighter-list"></div>
         <h3>🏆 Multiplayer Rank Board</h3>
-        <p class="muted small">Ranked by rating (Elo-style, everyone starts at 1000), then fame. In remote mode this is the shared server leaderboard; in local mode it ranks the profiles saved in this browser plus imported saves.</p>
+        <p class="muted small">Ranked by rating (Elo-style, everyone starts at 1000), then fame. In remote mode this is the shared server leaderboard; in local mode it ranks the profiles saved in this browser.</p>
         <div id="rankBoard"></div>
         <hr>
         <h3>Add / Share Fighters</h3>
-        <p class="muted small">Friends can add their own fighter on this device below, or send you their save file to import in the Lobby.</p>
+        <p class="muted small">Friends can add their own fighter on this device below. Duel someone once and their profile unlocks here for scouting.</p>
         <form id="addRivalForm" class="row wrap">
           <input required maxlength="24" name="name" placeholder="Rival name">
           <select name="charClass" id="rivalClassSelect"></select>
@@ -282,7 +283,7 @@
         <h3>Prestige</h3>
         <p class="muted">At level 10+ you may Prestige: level, XP and base stats reset to 1, but you <strong>keep</strong> gold, gear &amp; enchantments, clan, fame, rating, PvP record, turn upgrades and consumables — and gain a permanent +10% gold &amp; XP, stacking per prestige. The button asks for confirmation and lists all of this again.</p>
         <h3>Protecting your fighter</h3>
-        <p class="muted"><strong>Accounts:</strong> register or log in from the Lobby. Fighters you create while logged in are <strong>owned</strong> by your account — only your account can press PLAY for them, though anyone can 👁 View their profile. Fighters created before accounts existed are <em>unclaimed</em>: anyone can play them, and the first logged-in player to press 🏷 Claim Fighter (in the HUD, while playing that fighter) takes ownership. <strong>PINs</strong> still work as a second lock (at creation, or 🔒 Set PIN): the PLAY button asks for it, and it unlocks until you press Switch Fighter or reload. Both are deterrents against casual drive-by play, not bank vaults — don't reuse an important password, and don't put anything sensitive in names or descriptions.</p>
+        <p class="muted"><strong>Accounts:</strong> register or log in from the Lobby. Fighters you create while logged in are <strong>owned</strong> by your account — only your account can press PLAY for them. Profiles are <strong>private</strong>: a fighter's full profile is viewable from the Hall of Fame, and by players who have dueled them in PvP (from the PvP tab). Fighters created before accounts existed are <em>unclaimed</em>: anyone can play them, and the first logged-in player to press 🏷 Claim Fighter (in the HUD, while playing that fighter) takes ownership. <strong>PINs</strong> still work as a second lock (at creation, or 🔒 Set PIN): the PLAY button asks for it, and it unlocks until you press Switch Fighter or reload. Both are deterrents against casual drive-by play, not bank vaults — don't reuse an important password, and don't put anything sensitive in names or descriptions.</p>
         <h3>Saving</h3>
         <p class="muted">With the backend connected (header shows "Server save"), fighters live on the shared server and the rank board is global. Buttons dim while a save is in flight — wait for them to come back before tapping again. Full rules and setup live in the <a href="https://github.com/Livenetwork-gamer/Arenascape" target="_blank" rel="noopener">GitHub repo &amp; README</a>. Current version and changes: see Patch Notes in the Lobby.</p>
       </div>
