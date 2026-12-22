@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '2.0.3';
+const GAME_VERSION = '2.0.3a';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -472,7 +472,7 @@ function renderHud(f) {
   if (f.buffs && f.buffs.suiteFights > 0) pills.push('<span class="pill inn">🛋️ Suite bonus: +25% (' + f.buffs.suiteFights + ' wins left)</span>');
   if (isGilded(f)) pills.push('<span class="pill legendary">✨ Gilded name</span>');
   $('hudBuffs').innerHTML = pills.join('');
-  updateHudMini();
+  settleHudMini();
   const gearBits = [];
   ['attack', 'strength', 'defense'].forEach(k => { const d = s[k] - f[k]; if (d) gearBits.push('+' + d + ' ' + k.toUpperCase()); });
   if (s.maxHp - f.maxHp) gearBits.push('+' + (s.maxHp - f.maxHp) + ' HP');
@@ -1171,20 +1171,45 @@ $('btnRandomPvp').addEventListener('click', async () => {
 $('btnBotPvp').addEventListener('click', pvpBotFight);
 $('btnSwitch').addEventListener('click', () => { state.activeId = null; if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 /* Collapsing HUD: on sticky (mobile) layouts, scrolling down shrinks the
-   character card to a one-line mini bar; scrolling back up restores it. */
+   character card to a one-line mini bar; scrolling back up restores it.
+   v2.0.3a: the toggle used to fire mid-gesture — the card's height snap
+   shrank the document under the user's finger, so slow drags caught and
+   jumped (only a flick scrolled cleanly) and the sticky repaint trailed
+   ghosts. Now the scroll handler only arms a settle timer: the toggle
+   runs once scrolling stops, and the height change eases over ~240ms
+   instead of snapping. The HUD's design is unchanged. */
 let hudMiniOn = false;
-let hudMiniLastToggle = 0;
-function updateHudMini() {
+let hudSettleTimer = 0;
+let hudAnimTimer = 0;
+function hudAnimateToggle(toMini) {
+  const hud = $('hud'); if (!hud) return;
+  clearTimeout(hudAnimTimer);
+  hud.style.transition = ''; hud.style.height = ''; hud.style.overflow = '';
+  const h0 = hud.offsetHeight;
+  if (toMini) hud.classList.add('hud-mini'); else hud.classList.remove('hud-mini');
+  const h1 = hud.offsetHeight;
+  if (!h1 || h1 === h0) return;
+  hud.style.height = h0 + 'px';
+  hud.style.overflow = 'hidden';
+  void hud.offsetHeight; // reflow so the transition starts from h0
+  hud.style.transition = 'height .24s ease';
+  hud.style.height = h1 + 'px';
+  hudAnimTimer = setTimeout(() => { hud.style.transition = ''; hud.style.height = ''; hud.style.overflow = ''; }, 300);
+}
+function settleHudMini() {
   const hud = $('hud'); if (!hud) return;
   let sticky = false;
   try { sticky = window.getComputedStyle(hud).position === 'sticky'; } catch (e) {}
   const y = window.scrollY || 0;
-  const now = Date.now();
-  if (now - hudMiniLastToggle < 180) return; // never flap mid-gesture (iOS repaint trails)
-  if (sticky && !hud.classList.contains('hidden') && y > 220 && !hudMiniOn) { hudMiniOn = true; hudMiniLastToggle = now; hud.classList.add('hud-mini'); }
-  else if (hudMiniOn && (!sticky || hud.classList.contains('hidden') || y < 40)) { hudMiniOn = false; hudMiniLastToggle = now; hud.classList.remove('hud-mini'); }
+  if (sticky && !hud.classList.contains('hidden') && y > 220 && !hudMiniOn) { hudMiniOn = true; hudAnimateToggle(true); }
+  else if (hudMiniOn && (!sticky || hud.classList.contains('hidden') || y < 40)) { hudMiniOn = false; hudAnimateToggle(false); }
 }
-window.addEventListener('scroll', updateHudMini, { passive: true });
+function queueHudMini() {
+  clearTimeout(hudSettleTimer);
+  hudSettleTimer = setTimeout(settleHudMini, 160);
+}
+window.addEventListener('scroll', queueHudMini, { passive: true });
+window.addEventListener('scrollend', settleHudMini, { passive: true });
 $('hudMini').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 /* Floating page menu (mobile): a 🧭 button replaces the tab bar on small
    screens; its sheet mirrors the tabs and drives the same buttons. */
