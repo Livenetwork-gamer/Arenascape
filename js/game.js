@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '2.0.3a';
+const GAME_VERSION = '2.0.3b';
 const CLASSES = [
   { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -439,14 +439,16 @@ function showInlineLog(anchor, text) {
 
 function renderAll() {
   const me = active();
+  // Visibility first: renderHud measures the HUD for the scroll-linked
+  // collapse (v2.0.3b), and a display:none HUD measures 0.
+  $('lobby').classList.toggle('hidden', Boolean(me));
+  $('game').classList.toggle('hidden', !me);
+  $('hud').classList.toggle('hidden', !me);
   renderAccount();
   $('fabNav').classList.toggle('hidden', !me);
   buildFabMenu();
   renderLobby();
   if (me) { allFighters().forEach(normalizeFighter); regenTurns(me); renderHud(me); renderOpponents(); renderShop(me); renderInn(me); renderClan(me); renderUpgrades(me); renderPvp(me); renderHall(); renderHistory(); }
-  $('lobby').classList.toggle('hidden', Boolean(me));
-  $('game').classList.toggle('hidden', !me);
-  $('hud').classList.toggle('hidden', !me);
 }
 function renderHud(f) {
   const s = effectiveStats(f);
@@ -472,7 +474,7 @@ function renderHud(f) {
   if (f.buffs && f.buffs.suiteFights > 0) pills.push('<span class="pill inn">🛋️ Suite bonus: +25% (' + f.buffs.suiteFights + ' wins left)</span>');
   if (isGilded(f)) pills.push('<span class="pill legendary">✨ Gilded name</span>');
   $('hudBuffs').innerHTML = pills.join('');
-  settleHudMini();
+  hudRefresh();
   const gearBits = [];
   ['attack', 'strength', 'defense'].forEach(k => { const d = s[k] - f[k]; if (d) gearBits.push('+' + d + ' ' + k.toUpperCase()); });
   if (s.maxHp - f.maxHp) gearBits.push('+' + (s.maxHp - f.maxHp) + ' HP');
@@ -1170,46 +1172,112 @@ $('btnRandomPvp').addEventListener('click', async () => {
 });
 $('btnBotPvp').addEventListener('click', pvpBotFight);
 $('btnSwitch').addEventListener('click', () => { state.activeId = null; if (!remoteMode) saveLocal(); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-/* Collapsing HUD: on sticky (mobile) layouts, scrolling down shrinks the
-   character card to a one-line mini bar; scrolling back up restores it.
-   v2.0.3a: the toggle used to fire mid-gesture — the card's height snap
-   shrank the document under the user's finger, so slow drags caught and
-   jumped (only a flick scrolled cleanly) and the sticky repaint trailed
-   ghosts. Now the scroll handler only arms a settle timer: the toggle
-   runs once scrolling stops, and the height change eases over ~240ms
-   instead of snapping. The HUD's design is unchanged. */
+/* Collapsing HUD (mobile sticky layout): the character card shrinks to a
+   one-line mini bar as you scroll and grows back near the top.
+   History: the original toggle changed the sticky card's height
+   mid-gesture; the document shrank under the user's finger, so slow
+   drags caught and only flicks scrolled (and the repaint ghosted).
+   v2.0.3a deferred the toggle until scrolling settled, which fixed the
+   scrolling but made the swap feel abrupt.
+   v2.0.3b: the card's size is decoupled from the document. #hud is a
+   sticky shell whose height JS pins to the FULL card height; the
+   visible card (.hud-inner) is absolutely positioned inside it, so
+   resizing it never changes the document and can never fight a gesture.
+   The shrink is scroll-linked: hudPaint(p) maps scroll progress p in
+   [0,1] to the inner card's height/padding plus a contents-to-mini-bar
+   crossfade; if a scroll stops mid-collapse, the card snaps gently to
+   the nearer end state. Shell is pointer-events:none with the inner
+   card pointer-events:auto, so list content scrolling under the
+   transparent part of the shell stays tappable. HUD design unchanged. */
 let hudMiniOn = false;
+let hudP = 0; // 0 = full card, 1 = mini bar
+let hudFullH = 0, hudMiniH = 0;
 let hudSettleTimer = 0;
-let hudAnimTimer = 0;
-function hudAnimateToggle(toMini) {
-  const hud = $('hud'); if (!hud) return;
-  clearTimeout(hudAnimTimer);
-  hud.style.transition = ''; hud.style.height = ''; hud.style.overflow = '';
-  const h0 = hud.offsetHeight;
-  if (toMini) hud.classList.add('hud-mini'); else hud.classList.remove('hud-mini');
-  const h1 = hud.offsetHeight;
-  if (!h1 || h1 === h0) return;
-  hud.style.height = h0 + 'px';
-  hud.style.overflow = 'hidden';
-  void hud.offsetHeight; // reflow so the transition starts from h0
-  hud.style.transition = 'height .24s ease';
-  hud.style.height = h1 + 'px';
-  hudAnimTimer = setTimeout(() => { hud.style.transition = ''; hud.style.height = ''; hud.style.overflow = ''; }, 300);
-}
-function settleHudMini() {
-  const hud = $('hud'); if (!hud) return;
-  let sticky = false;
-  try { sticky = window.getComputedStyle(hud).position === 'sticky'; } catch (e) {}
+let hudSnapAnim = 0;
+function hudInner() { return $('hudInner'); }
+function hudSections() { const i = hudInner(); return i ? Array.from(i.children).filter(el => el.id !== 'hudMini') : []; }
+function hudIsSticky(hud) { try { return window.getComputedStyle(hud).position === 'sticky'; } catch (e) { return false; } }
+function hudPFromScroll() {
   const y = window.scrollY || 0;
-  if (sticky && !hud.classList.contains('hidden') && y > 220 && !hudMiniOn) { hudMiniOn = true; hudAnimateToggle(true); }
-  else if (hudMiniOn && (!sticky || hud.classList.contains('hidden') || y < 40)) { hudMiniOn = false; hudAnimateToggle(false); }
+  return Math.min(1, Math.max(0, (y - 120) / 180));
 }
-function queueHudMini() {
+function hudMeasure() {
+  const hud = $('hud'), inner = hudInner(), bar = $('hudMini');
+  if (!hud || !inner || !bar) return;
+  if (!hudIsSticky(hud) || hud.classList.contains('hidden')) { hud.style.height = ''; return; }
+  const secs = hudSections();
+  // Natural full height: clear every override, then read.
+  hud.classList.remove('hud-mini');
+  inner.style.height = ''; inner.style.paddingTop = ''; inner.style.paddingBottom = '';
+  bar.style.display = ''; bar.style.opacity = '';
+  secs.forEach(el => { el.style.opacity = ''; el.style.display = ''; });
+  hudFullH = inner.offsetHeight;
+  // Mini height: replicate the end state (bar only, mini padding), read, restore.
+  secs.forEach(el => { el.style.display = 'none'; });
+  bar.style.display = 'flex';
+  inner.style.paddingTop = '8px'; inner.style.paddingBottom = '8px';
+  hudMiniH = inner.offsetHeight;
+  secs.forEach(el => { el.style.display = ''; });
+  bar.style.display = ''; inner.style.paddingTop = ''; inner.style.paddingBottom = '';
+  hud.style.height = hudFullH + 'px';
+  hudPaint(hudPFromScroll());
+}
+function hudPaint(p) {
+  const hud = $('hud'), inner = hudInner(), bar = $('hudMini');
+  if (!hud || !inner || !bar) return;
+  hudP = p;
+  hudMiniOn = p >= 1;
+  if (!hudFullH) return;
+  if (p <= 0) {
+    hud.classList.remove('hud-mini');
+    inner.style.height = ''; inner.style.paddingTop = ''; inner.style.paddingBottom = '';
+    bar.style.display = ''; bar.style.opacity = '';
+    hudSections().forEach(el => { el.style.opacity = ''; });
+    return;
+  }
+  if (p >= 1) {
+    hud.classList.add('hud-mini');
+    bar.style.display = ''; bar.style.opacity = '';
+    hudSections().forEach(el => { el.style.opacity = ''; });
+    inner.style.height = hudMiniH + 'px';
+    inner.style.paddingTop = ''; inner.style.paddingBottom = ''; // the .hud-mini .hud-inner rule supplies the 8px padding
+    return;
+  }
+  hud.classList.remove('hud-mini');
+  inner.style.height = Math.round(hudFullH + (hudMiniH - hudFullH) * p) + 'px';
+  const pad = (12 - 4 * p).toFixed(1) + 'px';
+  inner.style.paddingTop = pad; inner.style.paddingBottom = pad;
+  bar.style.display = 'flex';
+  bar.style.opacity = String(Math.min(1, Math.max(0, (p - 0.5) / 0.5)));
+  const secOp = String(Math.min(1, Math.max(0, 1 - p / 0.7)));
+  hudSections().forEach(el => { el.style.opacity = secOp; });
+}
+function hudScrollPaint() {
+  const hud = $('hud'); if (!hud) return;
+  cancelAnimationFrame(hudSnapAnim);
+  if (!hudIsSticky(hud) || hud.classList.contains('hidden')) return;
+  if (!hudFullH) { hudMeasure(); return; }
+  hudPaint(hudPFromScroll());
   clearTimeout(hudSettleTimer);
   hudSettleTimer = setTimeout(settleHudMini, 160);
 }
-window.addEventListener('scroll', queueHudMini, { passive: true });
+function settleHudMini() {
+  if (hudP <= 0 || hudP >= 1) return;
+  const target = hudP < 0.5 ? 0 : 1;
+  const from = hudP, start = performance.now(), dur = 170;
+  cancelAnimationFrame(hudSnapAnim);
+  const step = (t) => {
+    const k = Math.min(1, (t - start) / dur);
+    const e = 1 - Math.pow(1 - k, 3);
+    hudPaint(from + (target - from) * e);
+    if (k < 1) hudSnapAnim = requestAnimationFrame(step);
+  };
+  hudSnapAnim = requestAnimationFrame(step);
+}
+function hudRefresh() { hudMeasure(); }
+window.addEventListener('scroll', hudScrollPaint, { passive: true });
 window.addEventListener('scrollend', settleHudMini, { passive: true });
+window.addEventListener('resize', hudMeasure);
 $('hudMini').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 /* Floating page menu (mobile): a 🧭 button replaces the tab bar on small
    screens; its sheet mirrors the tabs and drives the same buttons. */
