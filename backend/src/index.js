@@ -105,7 +105,8 @@ const ARENA_FAME = {
   'Pit-Rat Pell': 5, 'Brawlin’ Bram': 8, 'Sister Needle': 12, 'Captain Rook': 18,
   'The Pale Duelist': 25, 'Og the Mountain': 35, 'Lady Vex': 50, 'The Arena Champion': 90,
   'Ironjaw Ogre': 40, 'Thornback Mauler': 65, 'Storm Herald Kael': 100,
-  'Dread Knight Morvain': 163, 'Ancient Wyrm Ssyth': 625, 'Ragnok, the Pit God': 1019
+  'Dread Knight Morvain': 163, 'Ancient Wyrm Ssyth': 625, 'Ragnok, the Pit God': 1019,
+  'Father Time': 200
 };
 // Designed as unbeatable walls — a recorded "win" against either is forged.
 const UNBEATABLE = new Set(['Ancient Wyrm Ssyth', 'Ragnok, the Pit God']);
@@ -157,8 +158,19 @@ const SRV_OPPONENTS = [
   { name: 'Storm Herald Kael', level: 13, hp: 275, attack: 35, strength: 33, defense: 18, gold: 375, xp: 475, fame: 100, turns: 3 },
   { name: 'Dread Knight Morvain', level: 16, hp: 400, attack: 45, strength: 43, defense: 25, gold: 600, xp: 750, fame: 163, turns: 3 },
   { name: 'Ancient Wyrm Ssyth', level: 22, hp: 1719, attack: 219, strength: 206, defense: 113, gold: 2344, xp: 2969, fame: 625, turns: 5 },
-  { name: 'Ragnok, the Pit God', level: 28, hp: 2500, attack: 281, strength: 269, defense: 156, gold: 3750, xp: 4688, fame: 1019, turns: 5 }
+  { name: 'Ragnok, the Pit God', level: 28, hp: 2500, attack: 281, strength: 269, defense: 156, gold: 3750, xp: 4688, fame: 1019, turns: 5 },
+  // EVENT (v2.5.1): Father Time — identical stats and window constants
+  // to js/game.js. BEATABLE by design: deliberately NOT in UNBEATABLE.
+  { name: 'Father Time', level: 18, hp: 520, attack: 46, strength: 45, defense: 24, gold: 800, xp: 1000, fame: 200, turns: 5, event: { start: '2026-12-25T13:00:00Z', end: '2027-01-03T05:00:00Z' } }
 ];
+/* --- Timed event state (v2.5.1) — mirrors js/game.js eventState ---
+   Pure: callers pass the timestamp. The /arena/fight gate below is the
+   authoritative window check (server clock, not the player's). */
+function srvEventState(opp, nowMs) {
+  if (!opp || !opp.event) return 'live';
+  const start = Date.parse(opp.event.start), end = Date.parse(opp.event.end);
+  return nowMs < start ? 'upcoming' : nowMs < end ? 'live' : 'ended';
+}
 const SRV_SHOP = [
   { id: 'training-sword', name: 'Training Sword', slot: 'weapon', price: 30, bonus: { attack: 1 } },
   { id: 'iron-sword', name: 'Iron Sword', slot: 'weapon', price: 90, bonus: { attack: 3 } },
@@ -177,7 +189,12 @@ const SRV_SHOP = [
   { id: 'wyrmfang-blade', name: 'Wyrmfang Blade', slot: 'weapon', price: 2500, bonus: { attack: 18, strength: 8 }, legendary: true },
   { id: 'heart-of-the-wyrm', name: 'Heart of the Wyrm', slot: 'amulet', price: 3000, bonus: { strength: 16, hp: 50 }, legendary: true },
   { id: 'aegis-of-the-pit-god', name: 'Aegis of the Pit God', slot: 'armor', price: 4800, bonus: { defense: 24, hp: 70 }, legendary: true },
-  { id: 'godslayer', name: 'Godslayer', slot: 'weapon', price: 5000, bonus: { attack: 28, strength: 16 }, legendary: true }
+  { id: 'godslayer', name: 'Godslayer', slot: 'weapon', price: 5000, bonus: { attack: 28, strength: 16 }, legendary: true },
+  // Event-exclusive (v2.5.1): Father Time's 10% event drop only. The
+  // eventOnly flag keeps it out of the generic drop pools and bot gear
+  // rolls (the client applies the same exclusions to its own pools);
+  // it is in the table so instance stats resolve like any other item.
+  { id: 'new-year-stash', name: 'New Year’s Stash', slot: 'amulet', price: 3000, bonus: { strength: 15, hp: 45 }, legendary: true, eventOnly: true }
 ];
 /* --- Skills (v2.5.0) — identical data + rules to js/game.js SKILLS --- */
 const SRV_SKILLS = [
@@ -255,6 +272,11 @@ function srvMigrateGear(f) {
     const inst = { id: srvItemUid(), baseId: v, rarity: 'common', bonus: srvBlankBonus(), enchant: ench };
     f.inventory.push(inst); used.add(inst.id); f.equipped[slot] = inst.id;
   });
+  // v2.5.1: a New Year's Stash instance saved without its regen roll
+  // gets the deterministic default of 10 (the client agrees).
+  f.inventory.forEach(inst => {
+    if (inst && inst.baseId === 'new-year-stash' && !(typeof inst.regen === 'number' && isFinite(inst.regen))) inst.regen = 10;
+  });
   f.enchants = {};
   return f;
 }
@@ -304,13 +326,31 @@ function srvFatigueInfo(f, opp) {
 }
 function srvMaxTurnsFor(f) { return SRV_MAX_TURNS + (f.turnCapBonus || 0); }
 function srvPrestigeMult(f) { return 1 + 0.1 * (f.prestige || 0); }
+/* The New Year's Stash turn-regen roll (v2.5.1) — mirrors the client
+   exactly: honored only while the stash is the equipped amulet,
+   missing/invalid reads as 10, honored value clamped to 10-30 so a
+   tampered save can't claim more. */
+function srvInstanceRegenPct(inst) {
+  if (!inst || inst.baseId !== 'new-year-stash') return 0;
+  const v = typeof inst.regen === 'number' && isFinite(inst.regen) ? Math.round(inst.regen) : 10;
+  return Math.min(30, Math.max(10, v));
+}
+function srvEquippedStashRegenPct(f) {
+  const inst = f && f.equipped ? srvFindInstance(f, f.equipped.amulet) : null;
+  return inst ? srvInstanceRegenPct(inst) : 0;
+}
+function srvTurnRegenIntervalMs(f) {
+  const pct = srvEquippedStashRegenPct(f);
+  return pct > 0 ? SRV_TURN_REGEN_MS / (1 + pct / 100) : SRV_TURN_REGEN_MS;
+}
 function srvRegenTurns(f) {
   if (!f) return;
   const cap = srvMaxTurnsFor(f);
   if (f.turns >= cap) { f.lastTurnAt = Date.now(); return; }
+  const interval = srvTurnRegenIntervalMs(f);
   const elapsed = Date.now() - (f.lastTurnAt || Date.now());
-  const gained = Math.floor(elapsed / SRV_TURN_REGEN_MS);
-  if (gained > 0) { f.turns = Math.min(cap, f.turns + gained); f.lastTurnAt = Date.now(); }
+  const gained = Math.floor(elapsed / interval);
+  if (gained > 0) { f.turns = Math.min(cap, f.turns + gained); f.lastTurnAt = (f.lastTurnAt || Date.now()) + gained * interval; }
 }
 function srvGainXp(f, amount, log) {
   f.xp += amount;
@@ -467,20 +507,29 @@ function srvWeightedRarity(table) {
 }
 function srvRollDropGear(tier) {
   let pool, table;
-  if (tier === 'elite') { pool = SRV_SHOP.filter(i => !i.legendary); table = [['common', 50], ['rare', 35], ['epic', 15]]; }
-  else if (tier === 'boss') { pool = SRV_SHOP.slice(); table = [['common', 30], ['rare', 40], ['epic', 25], ['legendary', 5]]; }
-  else { pool = SRV_SHOP.slice(); table = [['rare', 30], ['epic', 40], ['legendary', 30]]; }
+  if (tier === 'elite') { pool = SRV_SHOP.filter(i => !i.legendary && !i.eventOnly); table = [['common', 50], ['rare', 35], ['epic', 15]]; }
+  else if (tier === 'boss') { pool = SRV_SHOP.filter(i => !i.eventOnly); table = [['common', 30], ['rare', 40], ['epic', 25], ['legendary', 5]]; }
+  else { pool = SRV_SHOP.filter(i => !i.eventOnly); table = [['rare', 30], ['epic', 40], ['legendary', 30]]; }
   const item = srvPick(pool);
   return srvMakeInstance(item.id, srvWeightedRarity(table));
 }
 function srvRollDrops(opp) {
-  const tier = srvOpponentTier(opp);
   const mats = { scrap: 0, essence: 0, scale: 0 };
-  let gear = null;
+  let gear = null, stash = null;
+  // Father Time (v2.5.1): his own event branch, keyed by name and
+  // checked FIRST — never the generic 5-turn raid branch below. One
+  // 20% roll for a single random material, plus an independent 10%
+  // roll for the New Year's Stash. Mirrors the client's rollDrops.
+  if (opp.name === 'Father Time') {
+    if (Math.random() < 0.20) mats[srvPick(['scrap', 'essence', 'scale'])] = 1;
+    if (Math.random() < 0.10) { stash = srvMakeInstance('new-year-stash', 'legendary'); stash.regen = srvRandInt(10, 30); }
+    return { materials: mats, gear, stash };
+  }
+  const tier = srvOpponentTier(opp);
   if (tier === 'elite') { mats.scrap = srvRandInt(1, 2); if (Math.random() < 0.15) gear = srvRollDropGear(tier); }
   else if (tier === 'boss') { mats.essence = srvRandInt(1, 2); if (Math.random() < 0.30) gear = srvRollDropGear(tier); }
   else if (tier === 'raid') { mats.scale = 1; mats.essence = srvRandInt(1, 2); if (Math.random() < 0.50) gear = srvRollDropGear(tier); }
-  return { materials: mats, gear };
+  return { materials: mats, gear, stash };
 }
 const SRV_MATERIAL_NAMES = { scrap: '⚙️ Scrap', essence: '🔮 Essence', scale: '🐉 Wyrm Scale' };
 function srvInstanceLabel(inst) {
@@ -508,6 +557,11 @@ function srvApplyDrops(f, opp, log) {
     f.inventory.push(drops.gear);
     const bt = srvBonusText(drops.gear.bonus);
     log.push('🎁 Loot drop: ' + srvInstanceLabel(drops.gear) + (bt ? ' (' + bt + ')' : '') + ' — added to your inventory!');
+  }
+  if (drops.stash) {
+    f.inventory.push(drops.stash);
+    const pct = srvInstanceRegenPct(drops.stash);
+    log.push('🎆 EVENT DROP! ' + srvInstanceLabel(drops.stash) + ' — ⏱ turns regenerate ' + pct + '% faster while equipped!' + (pct >= 30 ? ' 🎉 MAX ROLL!' : ''));
   }
   return drops;
 }
@@ -551,7 +605,7 @@ function isBotOpponentName(name) { return typeof name === 'string' && (name.star
 // One item for a slot, weighted toward the price a fighter of this level
 // could plausibly afford; legendaries only via a small high-level roll.
 function srvRollBotItem(slot, level) {
-  const inSlot = SRV_SHOP.filter(i => i.slot === slot);
+  const inSlot = SRV_SHOP.filter(i => i.slot === slot && !i.eventOnly);
   if (level >= 12 && Math.random() < 0.10) {
     const legs = inSlot.filter(i => i.legendary);
     if (legs.length) return srvPick(legs);
@@ -799,6 +853,15 @@ export default {
         if (nameBan) return json({ error: nameBan }, 403);
         const opp = SRV_OPPONENTS.find(o => o.name === b.opponentName);
         if (!opp) return json({ error: 'Unknown opponent.' }, 400);
+        // Timed event gate (v2.5.1): Father Time can only be fought
+        // inside his window — the server clock decides, not the
+        // player's. He is NOT in UNBEATABLE: inside the window a win
+        // is a real win and pays out normally.
+        if (opp.event) {
+          const evState = srvEventState(opp, Date.now());
+          if (evState === 'upcoming') return json({ error: 'Father Time has not arrived yet — the event starts Dec 25, 2026 at 8:00 AM Eastern.' }, 400);
+          if (evState === 'ended') return json({ error: 'The Father Time event has ended.' }, 400);
+        }
         srvNormalize(fighter);
         if (fighter.atInn) return json({ error: 'You are checked in at the Red Dragon Inn — check out to fight.' }, 400);
         if (fighter.hp <= 0) return json({ error: 'You are knocked out — rest at the Red Dragon Inn first.' }, 400);

@@ -11,6 +11,7 @@ players can duel **random real players** in PvP.
   4 factions (Ember Court, Azure Covenant, Verdant Pact, Obsidian Order), description
 - **Training** — Strength / Attack / Defense, 1 turn per session
 - **Arena** — 14 opponents in four tiers: 1-turn regulars, ⚔️ Elites (2 turns), 💀 Bosses (3 turns) and ☠️ Raid Bosses (5 turns), with full 2.5×-per-step compounding on stats and payouts; round-by-round combat logs, gold / XP / fame rewards, leveling
+- **Timed event boss** — 🎆 **Father Time**, a beatable 5-turn event boss pinned to the top of the Arena (Dec 25, 8:00 AM ET – Jan 2): 800g / 1,000 XP / 200 fame per win, a 20% chance of a random crafting material, and a 10% chance at the event-exclusive **New Year's Stash** amulet (+15 STR / +45 HP; turns regenerate 10–30% faster while equipped — never sold, forged or dropped anywhere else). The arena wears a New Year's theme until the event ends
 - **Diminishing returns** — repeated wins against the same arena opponent taper its gold & XP (100% for wins 1–3, 75% for 4–6, 50% for 7–10, 25% beyond; fame untouched; per-opponent counter resets after 4 hours)
 - **Gold sinks (Upgrades tab)** — permanent max-turn upgrades (500g, tripling per level, up to +8), 40g turn refills, consumables (Healing Draught 25g, XP Tonic 100g, Golden Charm 150g), gear enchantments (+1 main stat per level, 250g × level, max +10), Prestige at level 10+ (+10% gold/XP per prestige; resets level/stats, keeps gold & gear), gilded name (500g / 7 days), the Inn's Luxury Suite (100g, +25% gold/XP for 3 wins) and Inn Dice gambling (beat the house's die, ties lose)
 - **Equipment shop** — 18 items across weapon / armor / amulet / boots slots, buy & equip — including 6 🌟 **Legendary** endgame items (1,600–5,000 gold)
@@ -31,7 +32,7 @@ players can duel **random real players** in PvP.
   within 5 levels of each other, and fighters below level 3 can't be dueled at all
 - **Help & patch notes** — a full in-game Help tab (stats, combat math, boss/Inn/PvP rules,
   exactly what Prestige keeps vs resets) and a changelog in the Lobby; the game version
-  (currently **v2.5.0**) shows next to the Lobby title
+  (currently **v2.5.1**) shows next to the Lobby title
 
 ## Two ways to save — read this first
 

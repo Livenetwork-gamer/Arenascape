@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '2.5.0';
+const GAME_VERSION = '2.5.1';
 const CLASSES = [
   { id: 'knight', name: 'Knight', flavor: 'Sworn shields of the arena — first in, last out.', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', flavor: 'All flourish and first blood; defence is a rumour they have heard of.', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
@@ -46,7 +46,15 @@ const OPPONENTS = [
   { name: 'Storm Herald Kael', level: 13, hp: 275, attack: 35, strength: 33, defense: 18, gold: 375, xp: 475, fame: 100, turns: 3 },
   { name: 'Dread Knight Morvain', level: 16, hp: 400, attack: 45, strength: 43, defense: 25, gold: 600, xp: 750, fame: 163, turns: 3 },
   { name: 'Ancient Wyrm Ssyth', level: 22, hp: 1719, attack: 219, strength: 206, defense: 113, gold: 2344, xp: 2969, fame: 625, turns: 5 },
-  { name: 'Ragnok, the Pit God', level: 28, hp: 2500, attack: 281, strength: 269, defense: 156, gold: 3750, xp: 4688, fame: 1019, turns: 5 }
+  { name: 'Ragnok, the Pit God', level: 28, hp: 2500, attack: 281, strength: 269, defense: 156, gold: 3750, xp: 4688, fame: 1019, turns: 5 },
+  // EVENT (v2.5.1): Father Time, a timed holiday boss. The Arena list
+  // pins him to the TOP while his window is upcoming or live and drops
+  // him entirely once it ends (see renderOpponents + eventState). The
+  // window is enforced by the server in remote mode; the client clock
+  // only gates local play. Unlike the raid bosses above he is BEATABLE
+  // by design — a real fight with real rewards. Stats sim-tuned
+  // Dec 24, 2026 (see the v2.5.1 tuning notes in the test suite).
+  { name: 'Father Time', level: 18, hp: 520, attack: 46, strength: 45, defense: 24, gold: 800, xp: 1000, fame: 200, turns: 5, event: { start: '2026-12-25T13:00:00Z', end: '2027-01-03T05:00:00Z' } }
 ];
 const SHOP = [
   { id: 'training-sword', name: 'Training Sword', slot: 'weapon', price: 30, bonus: { attack: 1 } },
@@ -68,7 +76,16 @@ const SHOP = [
   { id: 'wyrmfang-blade', name: 'Wyrmfang Blade', slot: 'weapon', price: 2500, bonus: { attack: 18, strength: 8 }, legendary: true },
   { id: 'heart-of-the-wyrm', name: 'Heart of the Wyrm', slot: 'amulet', price: 3000, bonus: { strength: 16, hp: 50 }, legendary: true },
   { id: 'aegis-of-the-pit-god', name: 'Aegis of the Pit God', slot: 'armor', price: 4800, bonus: { defense: 24, hp: 70 }, legendary: true },
-  { id: 'godslayer', name: 'Godslayer', slot: 'weapon', price: 5000, bonus: { attack: 28, strength: 16 }, legendary: true }
+  { id: 'godslayer', name: 'Godslayer', slot: 'weapon', price: 5000, bonus: { attack: 28, strength: 16 }, legendary: true },
+  // Event-exclusive (v2.5.1): the New Year's Stash is NOT sold, forged
+  // or dropped anywhere else — its only source is Father Time's 10%
+  // event drop. The eventOnly flag keeps it out of the shop listing,
+  // the Forge craft pool, the generic arena drop pools and bot gear
+  // rolls; it lives in this table so instance stats, sell value and
+  // enchants resolve exactly like any other item. Each dropped instance
+  // also carries a `regen` roll (10-30): while it is the equipped
+  // amulet, turns regenerate that percent faster (see regenTurns).
+  { id: 'new-year-stash', name: 'New Year’s Stash', slot: 'amulet', price: 3000, bonus: { strength: 15, hp: 45 }, legendary: true, eventOnly: true }
 ];
 /* ---------------- Skills & tactics (v2.5.0) ----------------
    A fighter equips up to 3 skills and orders them as a tactics list.
@@ -128,6 +145,33 @@ const RAID_BOSSES = {
 const RAID_FEE = 500;
 const RAID_DURATION_MS = 72 * 60 * 60 * 1000;
 const RAID_REWARDS = { gold: 5000, fame: 300, scale: 6 };
+/* ---------------- Timed event: Father Time (v2.5.1) ----------------
+   Pure time logic shared by the Arena list rendering, the local fight
+   gate, the drop branch and the New Year theme toggle, so tests can
+   pass explicit timestamps instead of mocking the clock. The Worker
+   mirrors eventState (srvEventState) with identical window constants
+   and is the real gate in remote mode. States: 'upcoming' (card shown
+   with a countdown, fight locked), 'live' (fightable, countdown to the
+   end), 'ended' (card gone, theme off). */
+function eventState(opp, nowMs) {
+  if (!opp || !opp.event) return 'live';
+  const start = Date.parse(opp.event.start), end = Date.parse(opp.event.end);
+  return nowMs < start ? 'upcoming' : nowMs < end ? 'live' : 'ended';
+}
+function formatDuration(ms) {
+  let s = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(s / 86400); s -= d * 86400;
+  const h = Math.floor(s / 3600); s -= h * 3600;
+  const m = Math.floor(s / 60); const sec = s - m * 60;
+  return d + 'd ' + h + 'h ' + m + 'm ' + sec + 's';
+}
+function eventCountdownText(opp, nowMs) {
+  const st = eventState(opp, nowMs);
+  if (st === 'upcoming') return 'Starts in ' + formatDuration(Date.parse(opp.event.start) - nowMs);
+  if (st === 'live') return 'Leaves in ' + formatDuration(Date.parse(opp.event.end) - nowMs);
+  return '';
+}
+function eventOpponent() { return OPPONENTS.find(o => o.event) || null; }
 const LEGENDS = [
   { name: 'Silverion the Founder', level: 20, fame: 5000, rating: 2100 },
   { name: 'Queen of the Pit', level: 16, fame: 2900, rating: 1880 },
@@ -320,6 +364,11 @@ function migrateGear(f) {
     const inst = { id: itemUid(), baseId: v, rarity: 'common', bonus: blankBonus(), enchant: ench };
     f.inventory.push(inst); used.add(inst.id); f.equipped[slot] = inst.id;
   });
+  // v2.5.1: a New Year's Stash instance saved without its regen roll
+  // gets the deterministic default of 10 (the Worker agrees).
+  f.inventory.forEach(inst => {
+    if (inst && inst.baseId === 'new-year-stash' && !(typeof inst.regen === 'number' && isFinite(inst.regen))) inst.regen = 10;
+  });
   f.enchants = {}; // enchant levels now live on the instances themselves
   return f;
 }
@@ -362,13 +411,37 @@ function effectiveStats(f) {
   if (WYRM_SET.every(id => equippedBases.includes(id))) { s.attack += 8; s.strength += 8; s.maxHp += 25; }
   return s;
 }
+/* The New Year's Stash turn-regen roll (v2.5.1): honored ONLY while
+   that instance is the fighter's equipped amulet. A missing/invalid
+   roll reads as the deterministic default 10, and the honored value is
+   clamped to the 10-30 roll range, so a tampered save claiming more
+   gets read as 30 at most. The Worker mirrors this exactly
+   (srvInstanceRegenPct / srvTurnRegenIntervalMs). */
+function instanceRegenPct(inst) {
+  if (!inst || inst.baseId !== 'new-year-stash') return 0;
+  const v = typeof inst.regen === 'number' && isFinite(inst.regen) ? Math.round(inst.regen) : 10;
+  return Math.min(30, Math.max(10, v));
+}
+function equippedStashRegenPct(f) {
+  const inst = f && f.equipped ? findInstance(f, f.equipped.amulet) : null;
+  return inst ? instanceRegenPct(inst) : 0;
+}
+function turnRegenIntervalMs(f) {
+  const pct = equippedStashRegenPct(f);
+  return pct > 0 ? TURN_REGEN_MS / (1 + pct / 100) : TURN_REGEN_MS;
+}
+function stashRegenLineHtml(inst) {
+  const pct = instanceRegenPct(inst);
+  return pct > 0 ? '<br><span class="muted small">⏱ Turns regenerate ' + pct + '% faster while equipped</span>' : '';
+}
 function regenTurns(f) {
   if (!f) return;
   const cap = maxTurnsFor(f);
   if (f.turns >= cap) { f.lastTurnAt = Date.now(); return; }
+  const interval = turnRegenIntervalMs(f);
   const elapsed = Date.now() - (f.lastTurnAt || Date.now());
-  const gained = Math.floor(elapsed / TURN_REGEN_MS);
-  if (gained > 0) { f.turns = Math.min(cap, f.turns + gained); f.lastTurnAt = Date.now(); }
+  const gained = Math.floor(elapsed / interval);
+  if (gained > 0) { f.turns = Math.min(cap, f.turns + gained); f.lastTurnAt = (f.lastTurnAt || Date.now()) + gained * interval; }
 }
 function spendTurns(f, n) {
   regenTurns(f);
@@ -712,6 +785,11 @@ function showInlineLog(anchor, text) {
 
 function renderAll() {
   const me = active();
+  // New Year theme (v2.5.1): on from ship until the Father Time event
+  // ends (countdown + live phases), off automatically afterwards. Pure
+  // CSS overrides under body.ny-theme — see css/styles.css.
+  const evOpp = eventOpponent();
+  if (evOpp) document.body.classList.toggle('ny-theme', eventState(evOpp, Date.now()) !== 'ended');
   // Visibility first: renderHud measures the HUD for the scroll-linked
   // collapse (v2.0.3b), and a display:none HUD measures 0.
   $('lobby').classList.toggle('hidden', Boolean(me));
@@ -769,7 +847,7 @@ function viewFighter(id) {
     const base = shopItem(inst.baseId); if (!base) return '';
     const st = instanceStats(inst);
     const bonus = ['attack', 'strength', 'defense', 'hp'].filter(k => st[k]).map(k => '+' + st[k] + ' ' + k.toUpperCase()).join(', ');
-    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">(' + slot + ') ' + bonus + '</span></div></div>';
+    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">(' + slot + ') ' + bonus + '</span>' + stashRegenLineHtml(inst) + '</div></div>';
   }).filter(Boolean).join('');
   const skillRows = (f.tactics || []).map(id => { const sk = skillById(id); return sk ? '<div class="fighter"><div><strong>⚡ ' + esc(sk.name) + '</strong> <span class="muted small">' + esc(sk.effect) + '</span></div></div>' : ''; }).join('');
   const matLine = f.materials && (f.materials.scrap || f.materials.essence || f.materials.scale)
@@ -821,18 +899,33 @@ function winChance(me, opp) {
 }
 function renderOpponents() {
   const me = active();
-  $('opponentList').innerHTML = OPPONENTS.map((o, i) => {
+  const now = Date.now();
+  // The Father Time event card (v2.5.1) pins to the TOP of the list
+  // while upcoming or live, and is not rendered at all once the event
+  // has ended. data-arena keeps the true OPPONENTS index either way.
+  const entries = OPPONENTS.map((o, i) => ({ o, i })).filter(e => !e.o.event || eventState(e.o, now) !== 'ended');
+  entries.sort((a, b) => (b.o.event ? 1 : 0) - (a.o.event ? 1 : 0));
+  $('opponentList').innerHTML = entries.map(({ o, i }) => {
     const t = o.turns || 1;
-    const tag = t >= 5 ? ' <span class="pill">☠️ RAID BOSS</span>' : t === 3 ? ' <span class="pill">💀 BOSS</span>' : t === 2 ? ' <span class="pill">⚔️ ELITE</span>' : '';
+    const isEvent = !!o.event;
+    const evState = isEvent ? eventState(o, now) : 'live';
+    const tag = isEvent
+      ? (evState === 'live' ? ' <span class="pill">🎆 EVENT — LIVE</span>' : ' <span class="pill">🎄 EVENT</span>')
+      : t >= 5 ? ' <span class="pill">☠️ RAID BOSS</span>' : t === 3 ? ' <span class="pill">💀 BOSS</span>' : t === 2 ? ' <span class="pill">⚔️ ELITE</span>' : '';
     const btnCls = t >= 3 ? 'btn danger' : t === 2 ? 'btn elite' : 'btn primary';
     let odds = '';
-    if (me) {
+    if (me && evState === 'live') {
       if (me.hp <= 0) odds = '<br><span class="odds-bad">You are knocked out — heal at the Inn before fighting.</span>';
       else { const c = winChance(me, o); const band = c >= 75 ? ['odds-good', '🟢 Favoured'] : c >= 45 ? ['odds-even', '🟡 Even'] : c >= 20 ? ['odds-risky', '🟠 Risky'] : ['odds-bad', '🔴 Deadly']; odds = '<br><span class="' + band[0] + '">Your odds: ~' + c + '% — ' + band[1] + '</span>'; }
     }
     const fi = me ? fatigueInfo(me, o) : { mult: 1, count: 0 };
     const farm = fi.mult < 1 ? '<br><span class="odds-risky">🌾 Farmed ' + fi.count + '× recently — your gold/XP at ' + Math.round(fi.mult * 100) + '% (resets after 4h away)</span>' : '';
-    return '<div class="opp' + (t === 2 ? ' tier-elite' : t === 3 ? ' tier-boss' : t >= 5 ? ' tier-raid' : '') + '"><strong>' + esc(o.name) + '</strong>' + tag + '<br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span>' + odds + farm + '<br><br><button class="' + btnCls + '" data-arena="' + i + '"' + (me && me.atInn ? ' disabled title="Check out of the Inn to fight"' : '') + '>Fight (' + t + (t === 1 ? ' turn' : ' turns') + ')' + (t >= 3 ? ' ⚠️' : '') + '</button></div>';
+    const flavor = isEvent ? '<br><span class="muted small"><em>Keeper of the Final Hour — he has come to collect the year itself. Beat him while he is here: every win has a 20% chance to drop a random crafting material, and a 10% chance at the 🎆 New Year’s Stash.</em></span>' : '';
+    const countdown = isEvent ? '<br><span class="odds-even" data-event-countdown>' + esc(eventCountdownText(o, now)) + '</span>' : '';
+    const btn = evState === 'upcoming'
+      ? '<button class="btn" disabled>🔒 Not yet — the event has not started</button>'
+      : '<button class="' + btnCls + '" data-arena="' + i + '"' + (me && me.atInn ? ' disabled title="Check out of the Inn to fight"' : '') + '>Fight (' + t + (t === 1 ? ' turn' : ' turns') + ')' + (t >= 3 ? ' ⚠️' : '') + '</button>';
+    return '<div class="opp' + (isEvent ? ' tier-event' : t === 2 ? ' tier-elite' : t === 3 ? ' tier-boss' : t >= 5 ? ' tier-raid' : '') + '"><strong>' + esc(o.name) + '</strong>' + tag + '<br><span class="muted small">Level ' + o.level + ' · HP ' + o.hp + ' · ATK ' + o.attack + ' / STR ' + o.strength + ' / DEF ' + o.defense + '<br>Reward: ' + o.gold + 'g · ' + o.xp + ' XP · ' + o.fame + ' fame</span>' + flavor + odds + farm + countdown + '<br><br>' + btn + '</div>';
   }).join('');
   document.querySelectorAll('[data-arena]').forEach(b => b.addEventListener('click', () => arenaFight(Number(b.getAttribute('data-arena')))));
 }
@@ -890,7 +983,7 @@ const SLOT_LABELS = { weapon: '⚔️ Weapons', armor: '🛡️ Armor', amulet: 
 function renderShop(me) {
   normalizeFighter(me);
   $('shopList').innerHTML = ['weapon', 'armor', 'amulet', 'boots'].map(slot => {
-    const items = SHOP.filter(i => i.slot === slot);
+    const items = SHOP.filter(i => i.slot === slot && !i.eventOnly);
     return '<h3 class="shop-group">' + SLOT_LABELS[slot] + '</h3>' + items.map(item => {
       const owned = (me.inventory || []).some(inst => inst && inst.baseId === item.id);
       const bonus = Object.entries(item.bonus).map(([k, v]) => '+' + v + ' ' + k.toUpperCase()).join(', ');
@@ -917,7 +1010,7 @@ function renderShop(me) {
     const st = instanceStats(inst);
     const bonus = ['attack', 'strength', 'defense', 'hp'].filter(k => st[k]).map(k => '+' + st[k] + ' ' + k.toUpperCase()).join(', ');
     const bt = bonusText(inst.bonus);
-    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">(' + base.slot + ') ' + bonus + (bt ? ' · rolled: ' + bt : '') + '</span></div><div class="row wrap"><button class="btn' + (eq ? ' equipped' : '') + '" data-equip="' + inst.id + '">' + (eq ? 'EQUIPPED' : 'Equip') + '</button><button class="btn" data-sell="' + inst.id + '">Sell — ' + instanceSellValue(inst) + 'g</button></div></div>';
+    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">(' + base.slot + ') ' + bonus + (bt ? ' · rolled: ' + bt : '') + '</span>' + stashRegenLineHtml(inst) + '</div><div class="row wrap"><button class="btn' + (eq ? ' equipped' : '') + '" data-equip="' + inst.id + '">' + (eq ? 'EQUIPPED' : 'Equip') + '</button><button class="btn" data-sell="' + inst.id + '">Sell — ' + instanceSellValue(inst) + 'g</button></div></div>';
   }).join('') : '<p class="muted">Nothing yet — buy something above.</p>';
   document.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () => equipItem(b.getAttribute('data-equip'))));
   document.querySelectorAll('[data-sell]').forEach(b => b.addEventListener('click', () => sellItem(b.getAttribute('data-sell'))));
@@ -958,7 +1051,7 @@ function renderForge(me) {
   list.innerHTML = inv.length ? inv.map(inst => {
     const next = RARITY_ORDER[RARITY_ORDER.indexOf(inst.rarity || 'common') + 1];
     const bt = bonusText(inst.bonus);
-    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">(' + shopItem(inst.baseId).slot + ')' + (bt ? ' · rolled: ' + bt : '') + '</span></div>' +
+    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">(' + shopItem(inst.baseId).slot + ')' + (bt ? ' · rolled: ' + bt : '') + '</span>' + stashRegenLineHtml(inst) + '</div>' +
       '<div class="row wrap">' + (next ? '<button class="btn" data-forge-upgrade="' + inst.id + '"' + (canAffordForge(me, next) ? '' : ' disabled') + '>Upgrade to <span class="' + RARITIES[next].cls + '">' + RARITIES[next].name + '</span> — ' + forgeCostText(next) + '</button>' : '<span class="pill legendary">Max rarity</span>') + '</div></div>';
   }).join('') : '<p class="muted">No gear to upgrade yet.</p>';
   list.querySelectorAll('[data-forge-upgrade]').forEach(b => b.addEventListener('click', () => forgeUpgrade(b.getAttribute('data-forge-upgrade'))));
@@ -970,7 +1063,7 @@ async function forgeCraft(slot, rarity) {
   if (!FORGE_COSTS[rarity]) return;
   if (!canAffordForge(me, rarity)) { toast('Not enough materials or gold — crafting ' + RARITIES[rarity].name + ' costs ' + forgeCostText(rarity) + '.'); return; }
   if (!await confirmAsync('Forge a random ' + slot + ' at ' + RARITIES[rarity].name + ' rarity for ' + forgeCostText(rarity) + '? Its bonus stats are rolled fresh.', 'Forge')) return;
-  const pool = SHOP.filter(i => i.slot === slot);
+  const pool = SHOP.filter(i => i.slot === slot && !i.eventOnly);
   if (!pool.length) return;
   payForge(me, rarity);
   const inst = makeInstance(pickRand(pool).id, rarity);
@@ -1256,7 +1349,7 @@ function renderUpgrades(me) {
     const pk = primaryBonusKey(base);
     const cost = 250 * (lvl + 1);
     let total = 0; for (let l = lvl; l < 10; l++) total += 250 * (l + 1);
-    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">each level adds +1 ' + String(pk).toUpperCase() + (lvl >= 10 ? ' · MAXED' : ' · next level ' + cost + 'g · total to max: ' + total + 'g') + '</span></div>' +
+    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">each level adds +1 ' + String(pk).toUpperCase() + (lvl >= 10 ? ' · MAXED' : ' · next level ' + cost + 'g · total to max: ' + total + 'g') + '</span>' + stashRegenLineHtml(inst) + '</div>' +
       (lvl >= 10 ? '<span class="pill">MAX +10</span>' : '<button class="btn" data-enchant="' + inst.id + '"' + (me.gold < cost ? ' disabled' : '') + '>Enchant — ' + cost + 'g</button>') + '</div>';
   }).join('') : '<p class="muted">No gear yet — buy something in the Shop first.</p>';
   document.querySelectorAll('[data-enchant]').forEach(b => b.addEventListener('click', () => enchantItem(b.getAttribute('data-enchant'))));
@@ -1345,20 +1438,31 @@ function weightedRarity(table) {
 }
 function rollDropGear(tier) {
   let pool, table;
-  if (tier === 'elite') { pool = SHOP.filter(i => !i.legendary); table = [['common', 50], ['rare', 35], ['epic', 15]]; }
-  else if (tier === 'boss') { pool = SHOP.slice(); table = [['common', 30], ['rare', 40], ['epic', 25], ['legendary', 5]]; }
-  else { pool = SHOP.slice(); table = [['rare', 30], ['epic', 40], ['legendary', 30]]; }
+  if (tier === 'elite') { pool = SHOP.filter(i => !i.legendary && !i.eventOnly); table = [['common', 50], ['rare', 35], ['epic', 15]]; }
+  else if (tier === 'boss') { pool = SHOP.filter(i => !i.eventOnly); table = [['common', 30], ['rare', 40], ['epic', 25], ['legendary', 5]]; }
+  else { pool = SHOP.filter(i => !i.eventOnly); table = [['rare', 30], ['epic', 40], ['legendary', 30]]; }
   const item = pickRand(pool);
   return makeInstance(item.id, weightedRarity(table));
 }
 function rollDrops(opp) {
-  const tier = opponentTier(opp);
   const mats = { scrap: 0, essence: 0, scale: 0 };
-  let gear = null;
+  let gear = null, stash = null;
+  // Father Time (v2.5.1): his own event branch, keyed by name and
+  // checked FIRST — he must never fall into the generic 5-turn raid
+  // branch below (guaranteed Scale + Essence + 50% gear). On a win:
+  // one 20% roll for a single random material, and an independent 10%
+  // roll for the New Year's Stash (a legendary instance carrying its
+  // own 10-30 turn-regen roll). No other gear drops from him.
+  if (opp.name === 'Father Time') {
+    if (Math.random() < 0.20) mats[pickRand(['scrap', 'essence', 'scale'])] = 1;
+    if (Math.random() < 0.10) { stash = makeInstance('new-year-stash', 'legendary'); stash.regen = randInt(10, 30); }
+    return { materials: mats, gear, stash };
+  }
+  const tier = opponentTier(opp);
   if (tier === 'elite') { mats.scrap = randInt(1, 2); if (Math.random() < 0.15) gear = rollDropGear(tier); }
   else if (tier === 'boss') { mats.essence = randInt(1, 2); if (Math.random() < 0.30) gear = rollDropGear(tier); }
   else if (tier === 'raid') { mats.scale = 1; mats.essence = randInt(1, 2); if (Math.random() < 0.50) gear = rollDropGear(tier); }
-  return { materials: mats, gear };
+  return { materials: mats, gear, stash };
 }
 function applyDrops(f, opp, log) {
   normalizeFighter(f);
@@ -1371,6 +1475,11 @@ function applyDrops(f, opp, log) {
     const bt = bonusText(drops.gear.bonus);
     log.push('🎁 Loot drop: ' + instanceLabel(drops.gear) + (bt ? ' (' + bt + ')' : '') + ' — added to your inventory!');
   }
+  if (drops.stash) {
+    f.inventory.push(drops.stash);
+    const pct = instanceRegenPct(drops.stash);
+    log.push('🎆 EVENT DROP! ' + instanceLabel(drops.stash) + ' — ⏱ turns regenerate ' + pct + '% faster while equipped!' + (pct >= 30 ? ' 🎉 MAX ROLL!' : ''));
+  }
   return drops;
 }
 
@@ -1382,6 +1491,14 @@ async function arenaFight(idx) {
   if (me.hp <= 0) { toast('You are knocked out — rest at the Red Dragon Inn first.'); return; }
   const opp = OPPONENTS[idx];
   const t = opp.turns || 1;
+  // Local mode enforces the Father Time window with the device clock
+  // (remote mode lets the server gate it — its clock is the real one).
+  if (!remoteMode && opp.event && eventState(opp, Date.now()) !== 'live') {
+    toast(eventState(opp, Date.now()) === 'upcoming'
+      ? 'Father Time has not arrived yet — the event starts Dec 25 at 8:00 AM Eastern.'
+      : 'The Father Time event has ended.');
+    return;
+  }
   if (t >= 2 && !await confirmAsync('Fight ' + opp.name + '? This costs ' + t + ' turns.\n' + opp.name + ': Lvl ' + opp.level + ' · HP ' + opp.hp + ' · ATK ' + opp.attack + ' / STR ' + opp.strength + ' / DEF ' + opp.defense + '.', 'Fight')) return;
   if (remoteMode) { await arenaFightRemote(idx, opp, t); return; }
   const lvlBefore = me.level;
@@ -1539,7 +1656,7 @@ function pickRand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function randInt(lo, hi) { return lo + Math.floor(Math.random() * (hi - lo + 1)); }
 function varyStat(v) { return Math.max(1, Math.round(v * (0.85 + Math.random() * 0.3))); }
 function rollBotItem(slot, level) {
-  const inSlot = SHOP.filter(i => i.slot === slot);
+  const inSlot = SHOP.filter(i => i.slot === slot && !i.eventOnly);
   if (level >= 12 && Math.random() < 0.10) {
     const legs = inSlot.filter(i => i.legendary);
     if (legs.length) return pickRand(legs);
@@ -2046,4 +2163,19 @@ $('btnCloseProfile').addEventListener('click', () => $('profileModal').classList
 $('profileModal').addEventListener('click', e => { if (e.target === $('profileModal')) $('profileModal').classList.add('hidden'); });
 $('btnRefreshRemote').addEventListener('click', refreshRemote);
 /* Boot */
-(async function boot() { const vt = $('versionTag'); if (vt) vt.textContent = 'v' + GAME_VERSION; fillSelects(); await initRemote(); await autoLinkFighters(); renderAll(); })();
+/* Father Time countdown (v2.5.1): once a second, refresh the event
+   card's countdown text in place — a text-only update, no re-render —
+   and when the event state flips (the start moment, or the end that
+   removes the card and the New Year theme) re-render exactly once. */
+let lastEventState = null;
+function startEventTicker() {
+  const opp = eventOpponent(); if (!opp) return;
+  lastEventState = eventState(opp, Date.now());
+  setInterval(() => {
+    const st = eventState(opp, Date.now());
+    if (st !== lastEventState) { lastEventState = st; renderAll(); return; }
+    const el = document.querySelector('[data-event-countdown]');
+    if (el) el.textContent = eventCountdownText(opp, Date.now());
+  }, 1000);
+}
+(async function boot() { const vt = $('versionTag'); if (vt) vt.textContent = 'v' + GAME_VERSION; fillSelects(); await initRemote(); await autoLinkFighters(); renderAll(); startEventTicker(); })();

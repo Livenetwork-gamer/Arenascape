@@ -86,6 +86,7 @@ form input[type=text],form label input{width:100%}
 .opp.tier-elite{border-left:4px solid var(--accent)}
 .opp.tier-boss{border-left:4px solid var(--bad)}
 .opp.tier-raid{border-left:4px solid #9b59b6;box-shadow:0 0 16px rgba(155,89,182,.18)}
+.opp.tier-event{border-left:4px solid #f3cd6e;box-shadow:0 0 18px rgba(243,205,110,.30);background:linear-gradient(180deg,#33290f,var(--card2))}
 section.pane{animation:paneIn .22s ease-out}
 @keyframes paneIn{from{opacity:0}to{opacity:1}}
 .fighter{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
@@ -139,4 +140,33 @@ hr{border:none;border-top:1px solid var(--border);margin:20px 0}
   h1{font-size:23px}
   .stat-grid{grid-template-columns:repeat(2,1fr)}
   .hud-stats{font-size:13px}
+}
+
+/* ---- New Year theme (v2.5.1) ------------------------------------
+   Seasonal restyle while the Father Time event is upcoming or live:
+   js/game.js toggles body.ny-theme from the same event-state logic
+   that renders his card, and removes it when the event ends. Static
+   gradients and colors ONLY — no animations, no moving or blurred
+   backgrounds, nothing that repaints during scroll (the v2.0.3b
+   scroll-linked HUD stays exactly as it was). Information colors are
+   deliberately untouched: rarity colors, the boss-red / raid-purple /
+   elite tier edges, and the HP/XP meter gradients keep their meaning. */
+body.ny-theme{background:radial-gradient(900px 480px at 85% -5%,rgba(64,96,178,.28),transparent 60%),radial-gradient(1200px 620px at 50% -10%,#16224d,#060a1a);background-color:#060a1a}
+body.ny-theme .topbar{border-bottom-color:rgba(232,179,75,.45)}
+body.ny-theme h1{background:linear-gradient(180deg,#fff6d8,#f3cd6e 55%,#c9962e);-webkit-background-clip:text;background-clip:text}
+body.ny-theme .logo::after{content:'🎆';font-size:22px;margin-left:2px}
+body.ny-theme .card{background:linear-gradient(180deg,#141c33,#10182c);border-color:#3d4f7d}
+body.ny-theme .hud{background:linear-gradient(180deg,#1a2547,#131d38);border-color:#54679c;box-shadow:0 10px 30px rgba(0,0,0,.4),0 0 0 1px rgba(232,179,75,.16),inset 0 1px 0 rgba(255,255,255,.06)}
+body.ny-theme .opp,body.ny-theme .item,body.ny-theme .fighter{background:linear-gradient(180deg,#1a2442,#141d36)}
+body.ny-theme .opp.tier-event{background:linear-gradient(180deg,#3a3416,#141b38);box-shadow:0 0 24px rgba(243,205,110,.42)}
+body.ny-theme .btn:not(.danger):not(.elite):not(.primary){background:linear-gradient(180deg,#26355e,#1a2440);border-color:#3d4f7d}
+body.ny-theme .btn.primary{background:linear-gradient(180deg,#ffe9a8,#e8b34b 60%,#c9962e);border-color:#f3cd6e;color:#241a04}
+body.ny-theme .tabs button{background:#141c33}
+body.ny-theme .pill{background:#1d2a4d;color:#f3d27a}
+body.ny-theme .log{background:#070b18}
+body.ny-theme input,body.ny-theme select{background:#0d1425}
+body.ny-theme .stat-grid div{background:linear-gradient(180deg,#1a2442,#10182c)}
+body.ny-theme .fab-menu-card{background:linear-gradient(180deg,#141c33,#10182c)}
+@media(max-width:640px){
+  body.ny-theme .hud-inner{background:linear-gradient(180deg,#1a2547,#131d38);border-color:#54679c;box-shadow:0 10px 30px rgba(0,0,0,.4),0 0 0 1px rgba(232,179,75,.16),inset 0 1px 0 rgba(255,255,255,.06)}
 }
