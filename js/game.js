@@ -14,18 +14,18 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '2.0.3b';
+const GAME_VERSION = '2.5.0';
 const CLASSES = [
-  { id: 'knight', name: 'Knight', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
-  { id: 'duelist', name: 'Duelist', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
-  { id: 'ranger', name: 'Ranger', blurb: 'Hardy skirmisher. +2 Attack, +1 Defense, +5 max HP.', bonus: { attack: 2, defense: 1, hp: 5 } },
-  { id: 'battlemage', name: 'Battle Mage', blurb: 'Magic woven into melee. +2 Strength, +1 Attack — hits unusually hard.', bonus: { strength: 2, attack: 1 } }
+  { id: 'knight', name: 'Knight', flavor: 'Sworn shields of the arena — first in, last out.', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
+  { id: 'duelist', name: 'Duelist', flavor: 'All flourish and first blood; defence is a rumour they have heard of.', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
+  { id: 'ranger', name: 'Ranger', flavor: 'Trackers and skirmishers who fight best at the edge of the wilds.', blurb: 'Hardy skirmisher. +2 Attack, +1 Defense, +5 max HP.', bonus: { attack: 2, defense: 1, hp: 5 } },
+  { id: 'battlemage', name: 'Battle Mage', flavor: 'Half scholar, half storm — the sword is just the delivery system.', blurb: 'Magic woven into melee. +2 Strength, +1 Attack — hits unusually hard.', bonus: { strength: 2, attack: 1 } }
 ];
 const FACTIONS = [
-  { id: 'ember', name: 'Ember Court' },
-  { id: 'azure', name: 'Azure Covenant' },
-  { id: 'verdant', name: 'Verdant Pact' },
-  { id: 'obsidian', name: 'Obsidian Order' }
+  { id: 'ember', name: 'Ember Court', flavor: 'Heirs of the first arena flame — all pomp, pageantry and burning ambition.' },
+  { id: 'azure', name: 'Azure Covenant', flavor: 'Sworn duelists of the northern isles who treat every bout as a contract.' },
+  { id: 'verdant', name: 'Verdant Pact', flavor: 'Wildwood fighters who believe the arena belongs to the patient and the rooted.' },
+  { id: 'obsidian', name: 'Obsidian Order', flavor: 'Silent collectors of defeats — theirs and yours. Every loss is studied; none is forgiven.' }
 ];
 const OPPONENTS = [
   { name: 'Pit-Rat Pell', level: 1, hp: 12, attack: 3, strength: 3, defense: 1, gold: 25, xp: 30, fame: 5 },
@@ -70,6 +70,64 @@ const SHOP = [
   { id: 'aegis-of-the-pit-god', name: 'Aegis of the Pit God', slot: 'armor', price: 4800, bonus: { defense: 24, hp: 70 }, legendary: true },
   { id: 'godslayer', name: 'Godslayer', slot: 'weapon', price: 5000, bonus: { attack: 28, strength: 16 }, legendary: true }
 ];
+/* ---------------- Skills & tactics (v2.5.0) ----------------
+   A fighter equips up to 3 skills and orders them as a tactics list.
+   Each round of the auto-resolve sim, the fighter fires the FIRST skill
+   in tactics order that is off cooldown, unlocked at its current level,
+   and whose trigger condition holds — otherwise it makes a normal
+   attack. The Worker runs an identical copy (SRV_SKILLS + the mirrored
+   sim), so odds previews and server results agree. */
+const SKILLS = [
+  { id: 'power-strike', name: 'Power Strike', flavor: 'A full-commit swing — your whole body behind the blade.', effect: 'Attack for 2× damage.', unlock: { level: 2 }, cooldown: 3 },
+  { id: 'poison-blade', name: 'Poison Blade', flavor: 'A wicked little nick — the venom does the rest.', effect: 'Attack normally. On a hit, the target takes poison damage (20% of your Strength, min 2) at the start of its next 3 turns.', unlock: { level: 3 }, cooldown: 4 },
+  { id: 'shield-wall', name: 'Shield Wall', flavor: 'Become the wall the other fighter has to climb.', effect: 'No attack this turn. +8 Defense for 2 rounds.', unlock: { level: 3, classId: 'knight', classLevel: 2 }, cooldown: 5 },
+  { id: 'second-wind', name: 'Second Wind', flavor: 'Grit, spite, and one deep breath.', effect: 'No attack this turn. Heal 25% of your max HP. Only triggers while you are below 50% HP.', unlock: { level: 4 }, cooldown: 6 },
+  { id: 'arcane-surge', name: 'Arcane Surge', flavor: 'Raw mana, channelled through a sword arm.', effect: 'Attack treating the target’s Defense as half — for both the hit roll and the damage.', unlock: { level: 4, classId: 'battlemage', classLevel: 3 }, cooldown: 4 },
+  { id: 'execute', name: 'Execute', flavor: 'Finish it.', effect: 'Attack for +75% damage. Only triggers when the target is below 30% HP.', unlock: { level: 5 }, cooldown: 3 },
+  { id: 'bloodlust', name: 'Bloodlust', flavor: 'The crowd’s roar becomes a drumbeat in your ears.', effect: 'No attack this turn. +6 Attack and +6 Strength for 3 rounds.', unlock: { level: 5, classId: 'duelist', classLevel: 4 }, cooldown: 6 },
+  { id: 'sunder', name: 'Sunder', flavor: 'Find the strap, the buckle, the weak rivet — and break it.', effect: 'Attack normally. On a hit, the target loses 4 Defense for 3 rounds.', unlock: { level: 5 }, cooldown: 5 },
+  { id: 'flurry', name: 'Flurry', flavor: 'Two strikes, one heartbeat.', effect: 'Strike twice this turn, each hit at 60% damage.', unlock: { level: 6, classId: 'ranger', classLevel: 5 }, cooldown: 5 },
+  { id: 'pommel-strike', name: 'Pommel Strike', flavor: 'The flat of the blade, right between the eyes.', effect: 'Attack at half damage. On a hit, the target is stunned and skips its next attack.', unlock: { level: 6 }, cooldown: 6 },
+  { id: 'leeching-blow', name: 'Leeching Blow', flavor: 'What you take from them, you keep.', effect: 'Attack normally. On a hit, heal for half the damage dealt.', unlock: { level: 8 }, cooldown: 5 },
+  { id: 'last-stand', name: 'Last Stand', flavor: 'Cornered fighters are the dangerous ones.', effect: 'Attack for 2.5× damage. Only triggers while you are below 25% HP.', unlock: { level: 9 }, cooldown: 6 }
+];
+function skillById(id) { return SKILLS.find(s => s.id === id) || null; }
+function skillUnlockLevel(f, sk) { return (sk.unlock.classId && f.charClass === sk.unlock.classId) ? sk.unlock.classLevel : sk.unlock.level; }
+function skillUnlocked(f, sk) { return (f.level || 1) >= skillUnlockLevel(f, sk); }
+function skillUnlockText(sk) {
+  return sk.unlock.classId
+    ? classById(sk.unlock.classId).name + 's unlock at level ' + sk.unlock.classLevel + ' · everyone else at level ' + sk.unlock.level
+    : 'Unlocks at level ' + sk.unlock.level;
+}
+/* ---------------- Loot, rarity & the Forge (v2.5.0) ----------------
+   Gear is held as item INSTANCES: { id, baseId, rarity, bonus, enchant }
+   where bonus uses short keys { atk, str, def, hp } rolled on top of the
+   base shop item's stats. fighter.inventory holds the instances;
+   fighter.equipped maps slot -> instance id. */
+const RARITIES = {
+  common: { name: 'Common', mult: 1, cls: 'rarity-common' },
+  rare: { name: 'Rare', mult: 1.5, cls: 'rarity-rare' },
+  epic: { name: 'Epic', mult: 2.5, cls: 'rarity-epic' },
+  legendary: { name: 'Legendary', mult: 4, cls: 'rarity-legendary' }
+};
+const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary'];
+const FORGE_COSTS = {
+  rare: { materials: { scrap: 5 }, gold: 150 },
+  epic: { materials: { essence: 8 }, gold: 400 },
+  legendary: { materials: { scale: 3, essence: 8 }, gold: 1200 }
+};
+const MATERIAL_NAMES = { scrap: '⚙️ Scrap', essence: '🔮 Essence', scale: '🐉 Wyrm Scale' };
+/* ---------------- Clan raids (v2.5.0) ----------------
+   Shared-HP clan bosses. Remote mode is server-authoritative (the
+   Worker rolls every hit); local mode keeps one device-local raid with
+   identical numbers. Boss DEF/ATK/STR mirror the arena raid bosses. */
+const RAID_BOSSES = {
+  ssyth: { id: 'ssyth', name: 'Ssyth, the World-Wyrm', maxHp: 60000, attack: 219, strength: 206, defense: 113 },
+  ragnok: { id: 'ragnok', name: 'Ragnok, Herald of the Pit', maxHp: 90000, attack: 281, strength: 269, defense: 156 }
+};
+const RAID_FEE = 500;
+const RAID_DURATION_MS = 72 * 60 * 60 * 1000;
+const RAID_REWARDS = { gold: 5000, fame: 300, scale: 6 };
 const LEGENDS = [
   { name: 'Silverion the Founder', level: 20, fame: 5000, rating: 2100 },
   { name: 'Queen of the Pit', level: 16, fame: 2900, rating: 1880 },
@@ -118,6 +176,7 @@ function makeFighter(name, charClass, faction, description) {
     turns: MAX_TURNS, lastTurnAt: Date.now(),
     inventory: [], equipped: {},
     clanName: null, clanTag: null, atInn: true, fatigue: {}, owner: null,
+    skills: [], tactics: [], materials: { scrap: 0, essence: 0, scale: 0 },
     turnCapBonus: 0, enchants: {}, potions: { draught: 0, tonic: 0, charm: 0 },
     buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 }, prestige: 0, gildedUntil: 0,
     wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
@@ -140,6 +199,128 @@ function normalizeFighter(f) {
   if ('pinHash' in f) delete f.pinHash; // v2.0.2: the legacy per-fighter lock field is gone — records shed it on save
   if (!f.fatigue) f.fatigue = {};
   if (f.owner === undefined) f.owner = null;
+  // v2.5.0: skills/tactics/materials defaults. Tactics always mirrors the
+  // equipped skill set (player order preserved, new equips appended).
+  if (!Array.isArray(f.skills)) f.skills = [];
+  f.skills = f.skills.filter(id => skillById(id));
+  if (!Array.isArray(f.tactics)) f.tactics = [];
+  f.tactics = f.tactics.filter(id => f.skills.includes(id));
+  f.skills.forEach(id => { if (!f.tactics.includes(id)) f.tactics.push(id); });
+  if (!f.materials || typeof f.materials !== 'object') f.materials = { scrap: 0, essence: 0, scale: 0 };
+  ['scrap', 'essence', 'scale'].forEach(k => { if (typeof f.materials[k] !== 'number') f.materials[k] = 0; });
+  migrateGear(f);
+  return f;
+}
+/* ---------------- Item instances (v2.5.0) ---------------- */
+function itemUid() { return 'i_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
+function shopItem(baseId) { return SHOP.find(i => i.id === baseId) || null; }
+function blankBonus() { return { atk: 0, str: 0, def: 0, hp: 0 }; }
+function rollRarityBonus(base, rarity) {
+  // Bonus points by tier (rare 1-2, epic 3-5, legendary 6-9), scattered
+  // over the stats the base item already grants; HP is always eligible
+  // and each HP point is worth +5 (HP is a bigger-number stat here).
+  const bonus = blankBonus();
+  if (!base || !rarity || rarity === 'common') return bonus;
+  const total = rarity === 'rare' ? randInt(1, 2) : rarity === 'epic' ? randInt(3, 5) : randInt(6, 9);
+  const keys = [];
+  if (base.bonus.attack) keys.push('atk');
+  if (base.bonus.strength) keys.push('str');
+  if (base.bonus.defense) keys.push('def');
+  keys.push('hp');
+  for (let i = 0; i < total; i++) { const k = pickRand(keys); if (k === 'hp') bonus.hp += 5; else bonus[k] += 1; }
+  return bonus;
+}
+function makeInstance(baseId, rarity) {
+  const base = shopItem(baseId);
+  const r = rarity && RARITIES[rarity] ? rarity : 'common';
+  return { id: itemUid(), baseId, rarity: r, bonus: rollRarityBonus(base, r), enchant: 0 };
+}
+/* Total stats one instance grants: base shop stats + rolled bonus +
+   enchant (+1 to the base item's primary stat per enchant level). */
+function instanceStats(inst) {
+  const base = inst && shopItem(inst.baseId);
+  if (!base) return null;
+  const st = { attack: base.bonus.attack || 0, strength: base.bonus.strength || 0, defense: base.bonus.defense || 0, hp: base.bonus.hp || 0 };
+  const b = inst.bonus || {};
+  st.attack += b.atk || 0; st.strength += b.str || 0; st.defense += b.def || 0; st.hp += b.hp || 0;
+  const ench = inst.enchant || 0;
+  if (ench > 0) { const pk = primaryBonusKey(base); if (pk) st[pk] += ench; }
+  return st;
+}
+function instanceSellValue(inst) {
+  const base = inst && shopItem(inst.baseId);
+  if (!base) return 0;
+  const mult = (RARITIES[inst.rarity] || RARITIES.common).mult;
+  return Math.floor(base.price * mult / 2);
+}
+function bonusText(bonus) {
+  const b = bonus || {};
+  const parts = [];
+  if (b.atk) parts.push('+' + b.atk + ' ATK');
+  if (b.str) parts.push('+' + b.str + ' STR');
+  if (b.def) parts.push('+' + b.def + ' DEF');
+  if (b.hp) parts.push('+' + b.hp + ' HP');
+  return parts.join(', ');
+}
+function instanceLabel(inst) {
+  const base = inst && shopItem(inst.baseId);
+  if (!base) return 'Unknown item';
+  const r = RARITIES[inst.rarity] || RARITIES.common;
+  return (base.legendary ? '🌟 ' : '') + (inst.rarity && inst.rarity !== 'common' ? r.name + ' ' : '') + base.name + (inst.enchant ? ' +' + inst.enchant : '');
+}
+function instanceNameHtml(inst) {
+  const base = inst && shopItem(inst.baseId);
+  if (!base) return 'Unknown item';
+  const r = RARITIES[inst.rarity] || RARITIES.common;
+  const label = (inst.rarity && inst.rarity !== 'common' ? r.name + ' ' : '') + base.name + (inst.enchant ? ' +' + inst.enchant : '');
+  return (base.legendary ? '🌟 ' : '') + '<span class="' + r.cls + '">' + esc(label) + '</span>';
+}
+function findInstance(f, instanceId) { return (f.inventory || []).find(i => i && i.id === instanceId) || null; }
+function equippedInstance(f, slot) { const id = f.equipped && f.equipped[slot]; return id ? findInstance(f, id) : null; }
+/* Convert pre-v2.5.0 gear (inventory = shop id strings, equipped =
+   slot -> shop id, enchants = shop id -> level) to item instances, 1:1,
+   preserving every item and its enchant level. Idempotent: a record
+   already holding instances passes through unchanged. The legacy
+   per-item enchant (which applied to the item type) lands on the first
+   instance of that base item. */
+function migrateGear(f) {
+  if (!Array.isArray(f.inventory)) f.inventory = [];
+  if (!f.equipped || typeof f.equipped !== 'object') f.equipped = {};
+  const oldEnchants = f.enchants || {};
+  const enchantUsed = new Set();
+  const byBase = {};
+  const newInv = [];
+  f.inventory.forEach(entry => {
+    if (typeof entry === 'string') {
+      const ench = enchantUsed.has(entry) ? 0 : (oldEnchants[entry] || 0);
+      enchantUsed.add(entry);
+      const inst = { id: itemUid(), baseId: entry, rarity: 'common', bonus: blankBonus(), enchant: ench };
+      newInv.push(inst); (byBase[entry] = byBase[entry] || []).push(inst);
+    } else if (entry && typeof entry === 'object' && entry.baseId) {
+      if (!entry.id) entry.id = itemUid();
+      if (!entry.rarity || !RARITIES[entry.rarity]) entry.rarity = 'common';
+      if (!entry.bonus || typeof entry.bonus !== 'object') entry.bonus = blankBonus();
+      if (entry.enchant == null) entry.enchant = 0;
+      newInv.push(entry); (byBase[entry.baseId] = byBase[entry.baseId] || []).push(entry);
+    }
+  });
+  f.inventory = newInv;
+  const used = new Set();
+  Object.keys(f.equipped).forEach(slot => {
+    const v = f.equipped[slot];
+    if (typeof v !== 'string') { delete f.equipped[slot]; return; }
+    const byId = f.inventory.find(i => i.id === v);
+    if (byId) { used.add(byId.id); return; }
+    // Legacy shop id: point the slot at the first unused instance of it,
+    // or mint one if the equipped item was never in the inventory list.
+    const cand = (byBase[v] || []).find(i => !used.has(i.id));
+    if (cand) { f.equipped[slot] = cand.id; used.add(cand.id); return; }
+    const ench = enchantUsed.has(v) ? 0 : (oldEnchants[v] || 0);
+    enchantUsed.add(v);
+    const inst = { id: itemUid(), baseId: v, rarity: 'common', bonus: blankBonus(), enchant: ench };
+    f.inventory.push(inst); used.add(inst.id); f.equipped[slot] = inst.id;
+  });
+  f.enchants = {}; // enchant levels now live on the instances themselves
   return f;
 }
 const FATIGUE_RESET_MS = 4 * 60 * 60 * 1000; // 4 hours
@@ -161,24 +342,24 @@ function primaryBonusKey(item) {
 function isGilded(f) { return (f.gildedUntil || 0) > Date.now(); }
 function gildedName(f) { return isGilded(f) ? '<span class="gilded">' + esc(f.name) + ' ✨</span>' : esc(f.name); }
 
+const WYRM_SET = ['wyrmfang-blade', 'heart-of-the-wyrm', 'stormherald-plate'];
+function wyrmSetEquipped(f) {
+  const bases = Object.values(f.equipped || {}).map(iid => { const inst = findInstance(f, iid); return inst ? inst.baseId : null; });
+  return WYRM_SET.every(id => bases.includes(id));
+}
 function effectiveStats(f) {
   const s = { attack: f.attack, strength: f.strength, defense: f.defense, maxHp: f.maxHp };
-  Object.values(f.equipped || {}).forEach(itemId => {
-    const item = SHOP.find(i => i.id === itemId);
-    if (!item) return;
-    if (item.bonus.attack) s.attack += item.bonus.attack;
-    if (item.bonus.strength) s.strength += item.bonus.strength;
-    if (item.bonus.defense) s.defense += item.bonus.defense;
-    if (item.bonus.hp) s.maxHp += item.bonus.hp;
-    const ench = (f.enchants && f.enchants[itemId]) || 0;
-    if (ench > 0) {
-      const pk = primaryBonusKey(item);
-      if (pk === 'attack') s.attack += ench;
-      else if (pk === 'strength') s.strength += ench;
-      else if (pk === 'defense') s.defense += ench;
-      else if (pk === 'hp') s.maxHp += ench;
-    }
+  const equippedBases = [];
+  Object.values(f.equipped || {}).forEach(instanceId => {
+    const inst = findInstance(f, instanceId);
+    if (!inst) return;
+    const st = instanceStats(inst);
+    if (!st) return;
+    s.attack += st.attack; s.strength += st.strength; s.defense += st.defense; s.maxHp += st.hp;
+    equippedBases.push(inst.baseId);
   });
+  // Wyrm set bonus (v2.5.0): all three pieces equipped at once.
+  if (WYRM_SET.every(id => equippedBases.includes(id))) { s.attack += 8; s.strength += 8; s.maxHp += 25; }
   return s;
 }
 function regenTurns(f) {
@@ -207,33 +388,125 @@ function elo(a, b, aWon) {
   return Math.round(a + 32 * ((aWon ? 1 : 0) - expected));
 }
 
-/* ---------------- Combat engine ---------------- */
+/* ---------------- Combat engine ----------------
+   v2.5.0: the sim carries per-combatant skill state (cooldowns, poison,
+   buffs, defense debuffs, stun). A combatant with no skills fights
+   EXACTLY as before — same rolls, same log lines — so unskilled bouts
+   are unchanged. The Worker mirrors this code line for line. */
+function makeCombatant(name, stats, hp, maxHp, fighter) {
+  return {
+    name, stats, hp, maxHp,
+    tactics: fighter && Array.isArray(fighter.tactics) ? fighter.tactics.slice() : [],
+    skills: fighter && Array.isArray(fighter.skills) ? fighter.skills : [],
+    level: fighter ? (fighter.level || 1) : 1, charClass: fighter ? fighter.charClass : null,
+    cds: {}, poisonDmg: 0, poisonRounds: 0, defBuff: 0, defBuffRounds: 0,
+    atkBuff: 0, strBuff: 0, buffRounds: 0, defDown: 0, defDownRounds: 0, stunned: false
+  };
+}
+function cAtk(c) { return c.stats.attack + (c.buffRounds > 0 ? c.atkBuff : 0); }
+function cStr(c) { return c.stats.strength + (c.buffRounds > 0 ? c.strBuff : 0); }
+function cDef(c) { return Math.max(0, (c.stats.defense || 0) + (c.defBuffRounds > 0 ? c.defBuff : 0) - (c.defDownRounds > 0 ? c.defDown : 0)); }
+function pickSkill(c, foe) {
+  for (const id of c.tactics) {
+    if (!c.skills.includes(id)) continue;
+    const sk = skillById(id); if (!sk) continue;
+    if ((c.cds[id] || 0) > 0) continue;
+    const need = (sk.unlock.classId && c.charClass === sk.unlock.classId) ? sk.unlock.classLevel : sk.unlock.level;
+    if (c.level < need) continue;
+    if (sk.id === 'second-wind' && !(c.hp < c.maxHp * 0.5)) continue;
+    if (sk.id === 'execute' && !(foe.hp < foe.maxHp * 0.3)) continue;
+    if (sk.id === 'last-stand' && !(c.hp < c.maxHp * 0.25)) continue;
+    return sk;
+  }
+  return null;
+}
+function strike(att, def, log, round, opts) {
+  const mult = (opts && opts.mult) || 1;
+  const dDef = cDef(def) * ((opts && opts.defScale) || 1);
+  if (Math.random() * 20 + cAtk(att) > Math.random() * 20 + dDef) {
+    const base = Math.max(1, Math.round(cStr(att) * (0.5 + Math.random()) - dDef * 0.35));
+    const dmg = Math.max(1, Math.round(base * mult));
+    def.hp -= dmg;
+    log.push('Round ' + round + ': ' + att.name + ' hits for ' + dmg + '. (' + Math.max(0, def.hp) + ' HP left)');
+    return { hit: true, dmg };
+  }
+  log.push('Round ' + round + ': ' + att.name + ' misses.');
+  return { hit: false, dmg: 0 };
+}
+function takeTurn(att, def, log, round) {
+  if (att.poisonRounds > 0) {
+    att.hp -= att.poisonDmg;
+    att.poisonRounds--;
+    log.push('☠️ ' + att.name + ' takes ' + att.poisonDmg + ' poison damage. (' + Math.max(0, att.hp) + ' HP left)');
+    if (att.hp <= 0) return;
+  }
+  if (att.stunned) { att.stunned = false; log.push('💫 ' + att.name + ' is stunned and cannot attack!'); return; }
+  const sk = pickSkill(att, def);
+  if (!sk) { strike(att, def, log, round, null); return; }
+  att.cds[sk.id] = sk.cooldown;
+  log.push('Round ' + round + ': ⚡ ' + att.name + ' uses ' + sk.name + '!');
+  switch (sk.id) {
+    case 'power-strike': strike(att, def, log, round, { mult: 2 }); break;
+    case 'execute': strike(att, def, log, round, { mult: 1.75 }); break;
+    case 'last-stand': strike(att, def, log, round, { mult: 2.5 }); break;
+    case 'arcane-surge': strike(att, def, log, round, { defScale: 0.5 }); break;
+    case 'flurry':
+      strike(att, def, log, round, { mult: 0.6 });
+      if (def.hp > 0) strike(att, def, log, round, { mult: 0.6 });
+      break;
+    case 'poison-blade': {
+      const r = strike(att, def, log, round, null);
+      if (r.hit && def.hp > 0) { def.poisonDmg = Math.max(2, Math.round(cStr(att) * 0.2)); def.poisonRounds = 3; log.push('☠️ ' + def.name + ' is poisoned (' + def.poisonDmg + ' damage/round for 3 rounds)!'); }
+      break;
+    }
+    case 'sunder': {
+      const r = strike(att, def, log, round, null);
+      if (r.hit && def.hp > 0) { def.defDown = 4; def.defDownRounds = 3; log.push('🔨 ' + def.name + '’s armor is sundered (-4 DEF for 3 rounds)!'); }
+      break;
+    }
+    case 'leeching-blow': {
+      const r = strike(att, def, log, round, null);
+      if (r.hit && r.dmg > 0) { const heal = Math.min(Math.floor(r.dmg / 2), att.maxHp - att.hp); if (heal > 0) { att.hp += heal; log.push('🩸 ' + att.name + ' leeches ' + heal + ' HP. (' + att.hp + ' HP left)'); } }
+      break;
+    }
+    case 'pommel-strike': {
+      const r = strike(att, def, log, round, { mult: 0.5 });
+      if (r.hit && def.hp > 0) { def.stunned = true; log.push('💫 ' + def.name + ' is stunned!'); }
+      break;
+    }
+    case 'second-wind': {
+      const heal = Math.min(Math.round(att.maxHp * 0.25), att.maxHp - att.hp);
+      att.hp += heal;
+      log.push('💚 ' + att.name + ' catches a Second Wind and recovers ' + heal + ' HP. (' + att.hp + ' HP left)');
+      break;
+    }
+    case 'shield-wall': att.defBuff = 8; att.defBuffRounds = 2; log.push('🛡️ ' + att.name + ' raises a Shield Wall (+8 DEF for 2 rounds).'); break;
+    case 'bloodlust': att.atkBuff = 6; att.strBuff = 6; att.buffRounds = 3; log.push('🔥 ' + att.name + ' gives in to Bloodlust (+6 ATK, +6 STR for 3 rounds).'); break;
+    default: strike(att, def, log, round, null);
+  }
+}
+function endRound(c) {
+  Object.keys(c.cds).forEach(k => { if (c.cds[k] > 0) c.cds[k]--; });
+  if (c.defBuffRounds > 0) c.defBuffRounds--;
+  if (c.buffRounds > 0) c.buffRounds--;
+  if (c.defDownRounds > 0) c.defDownRounds--;
+}
 function simulateFight(attacker, defender, defenderIsPlayer) {
   const aS = effectiveStats(attacker);
   const dS = defenderIsPlayer ? effectiveStats(defender) : defender;
-  const dMaxHp = defenderIsPlayer ? dS.maxHp : defender.hp;
-  let aHp = attacker.hp, dHp = defenderIsPlayer ? defender.hp : defender.hp;
+  const A = makeCombatant(attacker.name, aS, attacker.hp, aS.maxHp, attacker);
+  const D = makeCombatant(defender.name, dS, defender.hp, defenderIsPlayer ? dS.maxHp : defender.hp, defenderIsPlayer ? defender : null);
   const log = [];
-  log.push('⚔️ ' + attacker.name + ' (HP ' + aHp + ') vs ' + defender.name + ' (HP ' + dHp + ')');
+  log.push('⚔️ ' + attacker.name + ' (HP ' + A.hp + ') vs ' + defender.name + ' (HP ' + D.hp + ')');
   let round = 0;
-  while (aHp > 0 && dHp > 0 && round < 200) {
+  while (A.hp > 0 && D.hp > 0 && round < 200) {
     round++;
-    // attacker strikes
-    if (Math.random() * 20 + aS.attack > Math.random() * 20 + (dS.defense || 0)) {
-      const dmg = Math.max(1, Math.round((aS.strength * (0.5 + Math.random())) - (dS.defense || 0) * 0.35));
-      dHp -= dmg; log.push('Round ' + round + ': ' + attacker.name + ' hits for ' + dmg + '. (' + Math.max(0, dHp) + ' HP left)');
-    } else log.push('Round ' + round + ': ' + attacker.name + ' misses.');
-    if (dHp <= 0) break;
-    // defender strikes
-    const dAtk = defenderIsPlayer ? dS.attack : defender.attack;
-    const dStr = defenderIsPlayer ? dS.strength : defender.strength;
-    if (Math.random() * 20 + dAtk > Math.random() * 20 + aS.defense) {
-      const dmg = Math.max(1, Math.round((dStr * (0.5 + Math.random())) - aS.defense * 0.35));
-      aHp -= dmg; log.push('Round ' + round + ': ' + defender.name + ' hits for ' + dmg + '. (' + Math.max(0, aHp) + ' HP left)');
-    } else log.push('Round ' + round + ': ' + defender.name + ' misses.');
+    takeTurn(A, D, log, round);
+    if (D.hp > 0 && A.hp > 0) takeTurn(D, A, log, round);
+    endRound(A); endRound(D);
   }
-  const won = dHp <= 0 && aHp > 0;
-  return { won, attackerHpLeft: Math.max(0, aHp), defenderHpLeft: Math.max(0, dHp), rounds: round, log };
+  const won = D.hp <= 0 && A.hp > 0;
+  return { won, attackerHpLeft: Math.max(0, A.hp), defenderHpLeft: Math.max(0, D.hp), rounds: round, log };
 }
 
 /* ---------------- Persistence: local vs remote ---------------- */
@@ -448,7 +721,7 @@ function renderAll() {
   $('fabNav').classList.toggle('hidden', !me);
   buildFabMenu();
   renderLobby();
-  if (me) { allFighters().forEach(normalizeFighter); regenTurns(me); renderHud(me); renderOpponents(); renderShop(me); renderInn(me); renderClan(me); renderUpgrades(me); renderPvp(me); renderHall(); renderHistory(); }
+  if (me) { allFighters().forEach(normalizeFighter); regenTurns(me); renderHud(me); renderOpponents(); renderSkills(me); renderShop(me); renderInn(me); renderClan(me); renderUpgrades(me); renderPvp(me); renderHall(); renderHistory(); }
 }
 function renderHud(f) {
   const s = effectiveStats(f);
@@ -482,19 +755,25 @@ function renderHud(f) {
 }
 function fighterCard(f, showPlay) {
   const ownedByOther = f.owner && f.owner !== sessionUser;
-  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong>' + ' <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span>' + (f.description ? '<br><span class="muted small">“' + esc(f.description) + '”</span>' : '') + (f.owner ? '<br><span class="muted small">by ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') + '</span>' : '') + '</div>' +
+  const skillLine = (f.tactics && f.tactics.length) ? '<br><span class="muted small">⚡ ' + f.tactics.map(id => { const sk = skillById(id); return sk ? esc(sk.name) : ''; }).filter(Boolean).join(' · ') + '</span>' : '';
+  const setLine = wyrmSetEquipped(f) ? '<br><span class="muted small">🐉 Wyrm set bonus active: +8 ATK, +8 STR, +25 HP</span>' : '';
+  return '<div class="fighter"><div><strong>' + gildedName(f) + '</strong>' + ' <span class="muted">Lvl ' + f.level + ' ' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + ']' : '') + (f.atInn ? ' · 🛡️ at Inn' : '') + '</span><br><span class="muted small">🏆 ' + f.fame + ' fame · 🎖️ ' + f.rating + ' rating · 🪙 ' + f.gold + ' gold · PvP ' + f.pvpWins + 'W/' + f.pvpLosses + 'L</span>' + skillLine + setLine + (f.description ? '<br><span class="muted small">“' + esc(f.description) + '”</span>' : '') + (f.owner ? '<br><span class="muted small">by ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') + '</span>' : '') + '</div>' +
     '<div class="row wrap">' + (showPlay && !ownedByOther ? '<button class="btn primary" data-play="' + f.id + '">PLAY</button>' : '') + '<button class="btn" data-view="' + f.id + '">👁 View</button></div></div>';
 }
 function viewFighter(id) {
   const f = allFighters().find(x => x.id === id); if (!f) return;
   normalizeFighter(f);
   const s = effectiveStats(f);
-  const gear = Object.entries(f.equipped || {}).map(([slot, itemId]) => {
-    const item = SHOP.find(i => i.id === itemId); if (!item) return '';
-    const ench = (f.enchants && f.enchants[itemId]) || 0;
-    const bonus = Object.entries(item.bonus).map(([k, v]) => '+' + v + ' ' + k.toUpperCase()).join(', ');
-    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + (ench ? ' +' + ench : '') + '</strong> <span class="muted small">(' + slot + ') ' + bonus + '</span></div></div>';
+  const gear = Object.entries(f.equipped || {}).map(([slot, instanceId]) => {
+    const inst = findInstance(f, instanceId); if (!inst) return '';
+    const base = shopItem(inst.baseId); if (!base) return '';
+    const st = instanceStats(inst);
+    const bonus = ['attack', 'strength', 'defense', 'hp'].filter(k => st[k]).map(k => '+' + st[k] + ' ' + k.toUpperCase()).join(', ');
+    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">(' + slot + ') ' + bonus + '</span></div></div>';
   }).filter(Boolean).join('');
+  const skillRows = (f.tactics || []).map(id => { const sk = skillById(id); return sk ? '<div class="fighter"><div><strong>⚡ ' + esc(sk.name) + '</strong> <span class="muted small">' + esc(sk.effect) + '</span></div></div>' : ''; }).join('');
+  const matLine = f.materials && (f.materials.scrap || f.materials.essence || f.materials.scale)
+    ? '<p class="muted small">Materials: ' + ['scrap', 'essence', 'scale'].filter(k => f.materials[k]).map(k => MATERIAL_NAMES[k] + ' ×' + f.materials[k]).join(' · ') + '</p>' : '';
   $('profileBody').innerHTML =
     '<h2>' + gildedName(f) + '</h2>' +
     '<p class="muted">' + esc(classById(f.charClass).name) + ' · ' + esc(factionById(f.faction).name) + (f.clanName ? ' · [' + esc(f.clanTag) + '] ' + esc(f.clanName) : '') + (f.atInn ? ' · 🛡️ at the Inn' : '') + '</p>' +
@@ -504,6 +783,8 @@ function viewFighter(id) {
     '<div>Arena<br><b>' + f.wins + 'W / ' + f.losses + 'L</b></div><div>PvP<br><b>' + f.pvpWins + 'W / ' + f.pvpLosses + 'L</b></div>' + (f.prestige ? '<div>👑 Prestige<br><b>' + f.prestige + '</b></div>' : '') + '<div>⚡ Turn cap<br><b>' + maxTurnsFor(f) + '</b></div>' +
     '</div>' +
     '<h3>Equipped gear</h3>' + (gear || '<p class="muted">Nothing equipped.</p>') +
+    '<h3>Skills (tactics order)</h3>' + (skillRows || '<p class="muted">No skills equipped.</p>') +
+    matLine +
     (f.owner ? '<p class="muted small">by ' + esc(f.owner) + (f.owner === sessionUser ? ' (you)' : '') + '</p>' : '');
   $('profileModal').classList.remove('hidden');
 }
@@ -555,20 +836,73 @@ function renderOpponents() {
   }).join('');
   document.querySelectorAll('[data-arena]').forEach(b => b.addEventListener('click', () => arenaFight(Number(b.getAttribute('data-arena')))));
 }
+/* ---------------- Skills UI (v2.5.0, Training pane) ---------------- */
+function renderSkills(me) {
+  normalizeFighter(me);
+  const tac = $('tacticsList');
+  if (tac) {
+    tac.innerHTML = me.tactics.length ? me.tactics.map((id, i) => {
+      const sk = skillById(id); if (!sk) return '';
+      const locked = !skillUnlocked(me, sk);
+      return '<div class="fighter"><div><strong>' + (i + 1) + '. ⚡ ' + esc(sk.name) + '</strong> <span class="muted small">' + esc(sk.effect) + (locked ? ' · 🔒 locked until level ' + skillUnlockLevel(me, sk) + ' (Prestige benched it)' : '') + '</span></div>' +
+        '<div class="row wrap"><button class="btn" data-tac-up="' + id + '"' + (i === 0 ? ' disabled' : '') + '>↑ Earlier</button><button class="btn" data-tac-down="' + id + '"' + (i === me.tactics.length - 1 ? ' disabled' : '') + '>↓ Later</button><button class="btn" data-unequip-skill="' + id + '">Unequip</button></div></div>';
+    }).join('') : '<p class="muted">No skills equipped yet — pick up to 3 below. In a fight, your fighter uses the first ready skill in this order each round.</p>';
+    tac.querySelectorAll('[data-tac-up]').forEach(b => b.addEventListener('click', () => moveTactic(b.getAttribute('data-tac-up'), -1)));
+    tac.querySelectorAll('[data-tac-down]').forEach(b => b.addEventListener('click', () => moveTactic(b.getAttribute('data-tac-down'), 1)));
+    tac.querySelectorAll('[data-unequip-skill]').forEach(b => b.addEventListener('click', () => unequipSkill(b.getAttribute('data-unequip-skill'))));
+  }
+  const list = $('skillList');
+  if (!list) return;
+  list.innerHTML = SKILLS.map(sk => {
+    const unlocked = skillUnlocked(me, sk);
+    const equipped = me.skills.includes(sk.id);
+    return '<div class="fighter' + (unlocked ? '' : ' skill-locked') + '"><div><strong>⚡ ' + esc(sk.name) + '</strong> <span class="muted small">⏱ ' + sk.cooldown + '-round cooldown</span><br><span class="muted small"><em>' + esc(sk.flavor) + '</em></span><br><span class="muted small">' + esc(sk.effect) + '</span><br><span class="muted small">' + (unlocked ? '✅ Unlocked' : '🔒 ' + skillUnlockText(sk)) + '</span></div>' +
+      '<div class="row wrap">' + (equipped ? '<span class="pill">Equipped</span>' : '<button class="btn" data-equip-skill="' + sk.id + '"' + (!unlocked || me.skills.length >= 3 ? ' disabled' : '') + '>Equip</button>' + (!unlocked ? '' : me.skills.length >= 3 ? ' <span class="muted small">3 equipped (max)</span>' : '')) + '</div></div>';
+  }).join('');
+  list.querySelectorAll('[data-equip-skill]').forEach(b => b.addEventListener('click', () => equipSkill(b.getAttribute('data-equip-skill'))));
+}
+async function equipSkill(id) {
+  const me = active(); const sk = skillById(id); if (!me || !sk) return;
+  normalizeFighter(me);
+  if (!skillUnlocked(me, sk)) { toast(sk.name + ' unlocks at level ' + skillUnlockLevel(me, sk) + ' for your class.'); return; }
+  if (me.skills.includes(id)) return;
+  if (me.skills.length >= 3) { toast('You can equip at most 3 skills — unequip one first.'); return; }
+  me.skills.push(id); me.tactics.push(id);
+  toast('⚡ ' + sk.name + ' equipped (tactics slot ' + me.tactics.length + ').');
+  await persistFighter(me); renderAll();
+}
+async function unequipSkill(id) {
+  const me = active(); if (!me) return;
+  normalizeFighter(me);
+  me.skills = me.skills.filter(x => x !== id);
+  me.tactics = me.tactics.filter(x => x !== id);
+  await persistFighter(me); renderAll();
+}
+async function moveTactic(id, dir) {
+  const me = active(); if (!me) return;
+  normalizeFighter(me);
+  const i = me.tactics.indexOf(id); const j = i + dir;
+  if (i < 0 || j < 0 || j >= me.tactics.length) return;
+  const t = me.tactics[i]; me.tactics[i] = me.tactics[j]; me.tactics[j] = t;
+  await persistFighter(me); renderAll();
+}
 const SLOT_LABELS = { weapon: '⚔️ Weapons', armor: '🛡️ Armor', amulet: '📿 Amulets', boots: '🥾 Boots' };
 function renderShop(me) {
+  normalizeFighter(me);
   $('shopList').innerHTML = ['weapon', 'armor', 'amulet', 'boots'].map(slot => {
     const items = SHOP.filter(i => i.slot === slot);
     return '<h3 class="shop-group">' + SLOT_LABELS[slot] + '</h3>' + items.map(item => {
-      const owned = (me.inventory || []).includes(item.id);
+      const owned = (me.inventory || []).some(inst => inst && inst.baseId === item.id);
       const bonus = Object.entries(item.bonus).map(([k, v]) => '+' + v + ' ' + k.toUpperCase()).join(', ');
-      const eqItem = me.equipped && me.equipped[slot] ? SHOP.find(i => i.id === me.equipped[slot]) : null;
+      const eqInst = equippedInstance(me, slot);
+      const eqBase = eqInst ? shopItem(eqInst.baseId) : null;
       let cmp = '';
-      if (eqItem && eqItem.id === item.id) cmp = '<br><span class="muted small">Currently equipped.</span>';
-      else if (eqItem) {
+      if (eqInst && eqInst.baseId === item.id) cmp = '<br><span class="muted small">Currently equipped.</span>';
+      else if (eqInst && eqBase) {
+        const eqStats = instanceStats(eqInst);
         const parts = [];
-        ['attack', 'strength', 'defense', 'hp'].forEach(k => { const d = (item.bonus[k] || 0) - (eqItem.bonus[k] || 0); if (d) parts.push('<span class="' + (d > 0 ? 'delta-up' : 'delta-down') + '">' + (d > 0 ? '+' : '') + d + ' ' + k.toUpperCase() + '</span>'); });
-        cmp = '<br><span class="muted small">Equipped: ' + esc(eqItem.name) + (parts.length ? ' → ' + parts.join(', ') : ' → no stat change') + '</span>';
+        ['attack', 'strength', 'defense', 'hp'].forEach(k => { const d = (item.bonus[k] || 0) - (eqStats[k] || 0); if (d) parts.push('<span class="' + (d > 0 ? 'delta-up' : 'delta-down') + '">' + (d > 0 ? '+' : '') + d + ' ' + k.toUpperCase() + '</span>'); });
+        cmp = '<br><span class="muted small">Equipped: ' + esc(instanceLabel(eqInst)) + (parts.length ? ' → ' + parts.join(', ') : ' → no stat change') + '</span>';
       }
       const need = item.price - me.gold;
       return '<div class="item' + (item.legendary ? ' legendary' : '') + '"><strong>' + esc(item.name) + '</strong> <span class="muted small">(' + item.slot + ')</span>' + (item.legendary ? ' <span class="pill legendary">🌟 LEGENDARY</span>' : '') + '<br><span class="muted small">' + bonus + ' · ' + item.price + 'g</span>' + cmp + '<br><span class="muted small">🔮 Enchant raises ' + String(primaryBonusKey(item)).toUpperCase() + '</span><br><br>' +
@@ -576,14 +910,88 @@ function renderShop(me) {
     }).join('');
   }).join('');
   document.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => buyItem(b.getAttribute('data-buy'))));
-  const inv = (me.inventory || []).map(id => SHOP.find(i => i.id === id)).filter(Boolean);
-  $('inventoryList').innerHTML = inv.length ? inv.map(item => {
-    const eq = me.equipped && me.equipped[item.slot] === item.id;
-    const ench = (me.enchants && me.enchants[item.id]) || 0;
-    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + (ench ? ' +' + ench : '') + '</strong> <span class="muted small">(' + item.slot + ')</span></div><div class="row wrap"><button class="btn' + (eq ? ' equipped' : '') + '" data-equip="' + item.id + '">' + (eq ? 'EQUIPPED' : 'Equip') + '</button><button class="btn" data-sell="' + item.id + '">Sell — ' + Math.floor(item.price / 2) + 'g</button></div></div>';
+  const inv = (me.inventory || []).filter(inst => inst && shopItem(inst.baseId));
+  $('inventoryList').innerHTML = inv.length ? inv.map(inst => {
+    const base = shopItem(inst.baseId);
+    const eq = me.equipped && me.equipped[base.slot] === inst.id;
+    const st = instanceStats(inst);
+    const bonus = ['attack', 'strength', 'defense', 'hp'].filter(k => st[k]).map(k => '+' + st[k] + ' ' + k.toUpperCase()).join(', ');
+    const bt = bonusText(inst.bonus);
+    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">(' + base.slot + ') ' + bonus + (bt ? ' · rolled: ' + bt : '') + '</span></div><div class="row wrap"><button class="btn' + (eq ? ' equipped' : '') + '" data-equip="' + inst.id + '">' + (eq ? 'EQUIPPED' : 'Equip') + '</button><button class="btn" data-sell="' + inst.id + '">Sell — ' + instanceSellValue(inst) + 'g</button></div></div>';
   }).join('') : '<p class="muted">Nothing yet — buy something above.</p>';
   document.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () => equipItem(b.getAttribute('data-equip'))));
   document.querySelectorAll('[data-sell]').forEach(b => b.addEventListener('click', () => sellItem(b.getAttribute('data-sell'))));
+  renderForge(me);
+}
+/* ---------------- The Forge (v2.5.0, Shop pane) ---------------- */
+function forgeCostText(rarity) {
+  const c = FORGE_COSTS[rarity];
+  const mats = Object.entries(c.materials).map(([k, v]) => v + ' ' + MATERIAL_NAMES[k]).join(' + ');
+  return mats + ' + ' + c.gold + 'g';
+}
+function canAffordForge(me, rarity) {
+  const c = FORGE_COSTS[rarity];
+  return me.gold >= c.gold && Object.entries(c.materials).every(([k, v]) => (me.materials[k] || 0) >= v);
+}
+function payForge(me, rarity) {
+  const c = FORGE_COSTS[rarity];
+  me.gold -= c.gold;
+  Object.entries(c.materials).forEach(([k, v]) => { me.materials[k] -= v; });
+}
+function renderForge(me) {
+  const matEl = $('forgeMaterials');
+  if (!matEl) return;
+  normalizeFighter(me);
+  matEl.textContent = 'Your materials: ' + ['scrap', 'essence', 'scale'].map(k => MATERIAL_NAMES[k] + ' ×' + (me.materials[k] || 0)).join(' · ') + '. Elites drop Scrap, bosses drop Essence, raid bosses drop Wyrm Scales — and sometimes gear.';
+  const craft = $('forgeCraft');
+  craft.innerHTML = '<p class="muted small">Craft a random item of a slot at a chosen rarity — its bonus stats are rolled fresh:</p>' +
+    ['weapon', 'armor', 'amulet', 'boots'].map(slot =>
+      '<div class="fighter"><div><strong>' + SLOT_LABELS[slot] + '</strong></div><div class="row wrap">' +
+      ['rare', 'epic', 'legendary'].map(r => '<button class="btn" data-forge-craft="' + slot + ':' + r + '"' + (canAffordForge(me, r) ? '' : ' disabled') + '><span class="' + RARITIES[r].cls + '">' + RARITIES[r].name + '</span> — ' + forgeCostText(r) + '</button>').join('') +
+      '</div></div>').join('');
+  craft.querySelectorAll('[data-forge-craft]').forEach(b => b.addEventListener('click', () => {
+    const [slot, rarity] = b.getAttribute('data-forge-craft').split(':');
+    forgeCraft(slot, rarity);
+  }));
+  const list = $('forgeList');
+  const inv = (me.inventory || []).filter(inst => inst && shopItem(inst.baseId));
+  list.innerHTML = inv.length ? inv.map(inst => {
+    const next = RARITY_ORDER[RARITY_ORDER.indexOf(inst.rarity || 'common') + 1];
+    const bt = bonusText(inst.bonus);
+    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">(' + shopItem(inst.baseId).slot + ')' + (bt ? ' · rolled: ' + bt : '') + '</span></div>' +
+      '<div class="row wrap">' + (next ? '<button class="btn" data-forge-upgrade="' + inst.id + '"' + (canAffordForge(me, next) ? '' : ' disabled') + '>Upgrade to <span class="' + RARITIES[next].cls + '">' + RARITIES[next].name + '</span> — ' + forgeCostText(next) + '</button>' : '<span class="pill legendary">Max rarity</span>') + '</div></div>';
+  }).join('') : '<p class="muted">No gear to upgrade yet.</p>';
+  list.querySelectorAll('[data-forge-upgrade]').forEach(b => b.addEventListener('click', () => forgeUpgrade(b.getAttribute('data-forge-upgrade'))));
+}
+async function forgeCraft(slot, rarity) {
+  if (busy) return;
+  const me = active(); if (!me) return;
+  normalizeFighter(me);
+  if (!FORGE_COSTS[rarity]) return;
+  if (!canAffordForge(me, rarity)) { toast('Not enough materials or gold — crafting ' + RARITIES[rarity].name + ' costs ' + forgeCostText(rarity) + '.'); return; }
+  if (!await confirmAsync('Forge a random ' + slot + ' at ' + RARITIES[rarity].name + ' rarity for ' + forgeCostText(rarity) + '? Its bonus stats are rolled fresh.', 'Forge')) return;
+  const pool = SHOP.filter(i => i.slot === slot);
+  if (!pool.length) return;
+  payForge(me, rarity);
+  const inst = makeInstance(pickRand(pool).id, rarity);
+  me.inventory.push(inst);
+  toast('🔨 Forged: ' + instanceLabel(inst) + (bonusText(inst.bonus) ? ' (' + bonusText(inst.bonus) + ')' : '') + '!');
+  await persistFighter(me); renderAll();
+}
+async function forgeUpgrade(instanceId) {
+  if (busy) return;
+  const me = active(); const inst = me ? findInstance(me, instanceId) : null;
+  if (!me || !inst) return;
+  normalizeFighter(me);
+  const next = RARITY_ORDER[RARITY_ORDER.indexOf(inst.rarity || 'common') + 1];
+  if (!next) { toast(instanceLabel(inst) + ' is already Legendary.'); return; }
+  if (!canAffordForge(me, next)) { toast('Not enough materials or gold — upgrading to ' + RARITIES[next].name + ' costs ' + forgeCostText(next) + '.'); return; }
+  if (!await confirmAsync('Upgrade ' + instanceLabel(inst) + ' to ' + RARITIES[next].name + ' for ' + forgeCostText(next) + '? Its rolled bonus is re-rolled at the new tier (its enchantment is kept).', 'Upgrade')) return;
+  payForge(me, next);
+  inst.rarity = next;
+  inst.bonus = rollRarityBonus(shopItem(inst.baseId), next);
+  toast('🔨 Upgraded: ' + instanceLabel(inst) + (bonusText(inst.bonus) ? ' (' + bonusText(inst.bonus) + ')' : '') + '!');
+  await persistFighter(me); renderAll();
 }
 function renderInn(me) {
   $('innStatus').textContent = me.atInn ? 'You are checked in: fully protected from PvP duels. Resting again (Extend Stay) refills HP and turns for another 10 gold.' : 'You are out in the arena: other players can challenge you. Resting costs 10 gold: full heal, turns refilled, and PvP protection while checked in.';
@@ -594,6 +1002,230 @@ function renderInn(me) {
 function renderClan(me) {
   $('clanInfo').innerHTML = me.clanName ? '<p>You lead <strong>[' + esc(me.clanTag) + '] ' + esc(me.clanName) + '</strong>.</p>' : '<p class="muted">No clan yet. Found one for 200 gold and your tag shows on the rank board.</p>';
   $('clanForm').classList.toggle('hidden', Boolean(me.clanName));
+  renderRaids(me);
+}
+/* ---------------- Clan raids UI (v2.5.0) ----------------
+   Remote mode: the server owns the raid (GET/POST /raids) — this renders
+   from a small cache and refetches after actions. Local mode: one
+   device-local raid in localStorage, rolled with identical numbers. */
+let raidCache = { clanTag: null, data: null, loading: false };
+const LOCAL_RAID_KEY = 'arenascape_local_raid';
+function raidTimeMs(s) {
+  if (!s) return 0;
+  const str = String(s);
+  return Date.parse(str.includes('T') ? str : str.replace(' ', 'T') + 'Z') || 0;
+}
+function raidEndsText(raid) {
+  const left = raidTimeMs(raid.endsAt) - Date.now();
+  if (left <= 0) return 'ended';
+  const h = Math.floor(left / 3600000), d = Math.floor(h / 24);
+  return 'ends in ' + (d > 0 ? d + 'd ' + (h % 24) + 'h' : h > 0 ? h + 'h ' + Math.floor((left % 3600000) / 60000) + 'm' : Math.max(1, Math.floor(left / 60000)) + 'm');
+}
+function loadLocalRaid() {
+  try { const r = JSON.parse(localStorage.getItem(LOCAL_RAID_KEY)); if (r && typeof r === 'object') return r; } catch (e) {}
+  return null;
+}
+function saveLocalRaid(r) {
+  try { if (r) localStorage.setItem(LOCAL_RAID_KEY, JSON.stringify(r)); else localStorage.removeItem(LOCAL_RAID_KEY); } catch (e) {}
+}
+function localRaidView() {
+  const r = loadLocalRaid();
+  if (!r) return { active: null, latest: null };
+  if (r.status === 'active' && Date.now() > raidTimeMs(r.ends_at)) { r.status = 'expired'; saveLocalRaid(r); }
+  // Map the stored row to the same camelCase view shape the server returns.
+  const view = { id: r.id, clanTag: r.clan_tag, bossId: r.boss_id, bossName: r.boss_name, maxHp: r.max_hp, hp: r.hp, startedAt: r.started_at, endsAt: r.ends_at, contributors: r.contributors || {}, status: r.status };
+  return { active: r.status === 'active' ? view : null, latest: view };
+}
+function raidContribList(raid) {
+  return Object.entries(raid.contributors || {}).map(([fid, c]) => ({ fighterId: fid, name: c.name || 'Unknown', damage: c.damage || 0 })).sort((a, b) => b.damage - a.damage);
+}
+function renderRaids(me) {
+  const box = $('raidSection');
+  if (!box) return;
+  normalizeFighter(me);
+  if (!me.clanName || !me.clanTag) {
+    box.innerHTML = '<p class="muted">Raids are a clan activity — found or join a clan above, then your clan can summon a raid boss together. Starting a raid costs the starter ' + RAID_FEE + ' gold; the whole clan chips away at one shared health bar for up to 72 hours.</p>';
+    return;
+  }
+  if (remoteMode) {
+    if (raidCache.clanTag !== me.clanTag) {
+      raidCache = { clanTag: me.clanTag, data: null, loading: false };
+    }
+    if (!raidCache.data && !raidCache.loading) {
+      raidCache.loading = true;
+      const tag = me.clanTag;
+      api('/raids?clanTag=' + encodeURIComponent(tag)).then(d => {
+        if (raidCache.clanTag === tag) { raidCache.data = d; raidCache.loading = false; const m = active(); if (m) renderClan(m); }
+      }).catch(() => { raidCache.loading = false; });
+      box.innerHTML = '<p class="muted">Loading your clan’s raid…</p>';
+      return;
+    }
+    if (!raidCache.data) { box.innerHTML = '<p class="muted">Loading your clan’s raid…</p>'; return; }
+    paintRaidSection(me, raidCache.data);
+    return;
+  }
+  paintRaidSection(me, localRaidView());
+}
+function paintRaidSection(me, data) {
+  const box = $('raidSection');
+  if (!box) return;
+  const active = data && data.active;
+  const latest = data && data.latest;
+  let html = '';
+  if (latest && !active) {
+    html += '<p class="muted small">Last raid: <strong>' + esc(latest.bossName) + '</strong> — ' + (latest.status === 'dead' ? '☠️ slain by your clan!' : '⏰ expired with ' + latest.hp.toLocaleString() + ' HP left.') + '</p>';
+  }
+  if (active) {
+    const contribs = raidContribList(active);
+    const total = contribs.reduce((a, c) => a + c.damage, 0);
+    const mine = contribs.find(c => c.fighterId === me.id);
+    const myShare = mine && total > 0 ? Math.round(mine.damage / total * 100) : 0;
+    const pct = active.maxHp ? Math.max(0, Math.min(100, active.hp / active.maxHp * 100)) : 0;
+    html += '<h4>☠️ ' + esc(active.bossName) + ' — clan raid in progress</h4>' +
+      '<div class="meter raid-meter"><div style="width:' + pct + '%"></div></div>' +
+      '<p class="muted small">' + active.hp.toLocaleString() + ' / ' + active.maxHp.toLocaleString() + ' HP · ' + raidEndsText(active) + ' · reward pool ' + RAID_REWARDS.gold + 'g + ' + RAID_REWARDS.fame + ' fame + ' + RAID_REWARDS.scale + ' 🐉 split by damage share</p>' +
+      '<p class="muted small">Your damage: <strong>' + (mine ? mine.damage.toLocaleString() : '0') + '</strong>' + (mine ? ' (' + myShare + '% share)' : '') + '</p>' +
+      (contribs.length ? '<p class="muted small">Top contributors: ' + contribs.slice(0, 5).map(c => esc(c.name) + ' — ' + c.damage.toLocaleString() + (total > 0 ? ' (' + Math.round(c.damage / total * 100) + '%)' : '')).join(' · ') + '</p>' : '<p class="muted small">No hits yet — be the first.</p>');
+    let reason = '';
+    if (me.atInn) reason = 'You are at the Inn — check out to raid.';
+    else if (me.hp <= 0) reason = 'You are knocked out — heal first.';
+    else if (me.turns < 1) reason = 'No turns left.';
+    html += '<div class="row wrap"><button id="btnRaidHit" class="btn danger" ' + (reason ? 'disabled' : '') + '>⚔️ Raid Hit (1 turn)</button>' + (reason ? '<span class="muted small">' + reason + '</span>' : '<span class="muted small">Up to 5 attack rounds vs the boss — and it hits back once.</span>') + '</div>';
+    box.innerHTML = html;
+    const btn = $('btnRaidHit');
+    if (btn) btn.addEventListener('click', raidHit);
+    return;
+  }
+  html += '<p class="muted small">Summon a raid boss for your clan: one shared health bar, up to 72 hours, everyone’s hits count. On the kill, ' + RAID_REWARDS.gold + ' gold, ' + RAID_REWARDS.fame + ' fame and ' + RAID_REWARDS.scale + ' 🐉 Wyrm Scales split by damage share. The starter pays the ' + RAID_FEE + 'g summoning fee.</p>' +
+    '<div class="row wrap">' + Object.values(RAID_BOSSES).map(b =>
+      '<button class="btn danger" data-raid-start="' + b.id + '"' + (me.gold < RAID_FEE ? ' disabled' : '') + '>Summon ' + esc(b.name) + ' — ' + b.maxHp.toLocaleString() + ' HP · ' + RAID_FEE + 'g</button>').join('') +
+    (me.gold < RAID_FEE ? '<span class="muted small">You need ' + (RAID_FEE - me.gold) + ' more gold to summon a raid.</span>' : '') + '</div>';
+  box.innerHTML = html;
+  box.querySelectorAll('[data-raid-start]').forEach(b => b.addEventListener('click', () => startRaid(b.getAttribute('data-raid-start'))));
+}
+function showRaidLog(lines) {
+  const el = $('raidLog');
+  if (!el) return;
+  el.classList.remove('hidden');
+  el.textContent = lines.join('\n');
+  try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+}
+/* Local-mode raid rolls — identical numbers to the Worker's. */
+function raidHitDamage(f, boss) {
+  const eff = effectiveStats(f);
+  let total = 0;
+  for (let i = 0; i < 5; i++) {
+    if (Math.random() * 20 + eff.attack > Math.random() * 20 + boss.defense) {
+      total += Math.max(1, Math.round(eff.strength * (0.5 + Math.random()) - boss.defense * 0.35));
+    }
+  }
+  return total;
+}
+function raidBossDamage(f, boss) {
+  const eff = effectiveStats(f);
+  if (Math.random() * 20 + boss.attack > Math.random() * 20 + eff.defense) {
+    return Math.max(1, Math.round(boss.strength * (0.5 + Math.random()) - eff.defense * 0.35));
+  }
+  return 0;
+}
+async function startRaid(bossId) {
+  if (busy) return;
+  const me = active(); const boss = RAID_BOSSES[bossId]; if (!me || !boss) return;
+  normalizeFighter(me);
+  if (!me.clanTag) { toast('You need a clan to start a raid.'); return; }
+  if (me.gold < RAID_FEE) { toast('Summoning a raid costs ' + RAID_FEE + ' gold — you have ' + me.gold + '.'); return; }
+  if (!await confirmAsync('Summon ' + boss.name + ' (' + boss.maxHp.toLocaleString() + ' HP) for your clan [' + me.clanTag + '] for ' + RAID_FEE + ' gold? Your clan has 72 hours to bring it down together.', 'Summon')) return;
+  if (remoteMode) {
+    setBusy(true);
+    try {
+      const data = await api('/raids', { method: 'POST', body: JSON.stringify({ fighterId: me.id, bossId }) });
+      raidCache.data = { active: data.raid, latest: data.raid };
+      toast('☠️ ' + boss.name + ' has been summoned for [' + me.clanTag + ']!');
+      await refreshRemote();
+    } catch (e) { toast(e.message); }
+    finally { setBusy(false); }
+    renderAll();
+    return;
+  }
+  const view = localRaidView();
+  if (view.active) { toast('Your clan already has an active raid.'); return; }
+  me.gold -= RAID_FEE;
+  const now = Date.now();
+  saveLocalRaid({
+    id: 'local_' + now.toString(36), clan_tag: me.clanTag, boss_id: boss.id, boss_name: boss.name,
+    max_hp: boss.maxHp, hp: boss.maxHp,
+    started_at: new Date(now).toISOString(), ends_at: new Date(now + RAID_DURATION_MS).toISOString(),
+    contributors: {}, status: 'active'
+  });
+  toast('☠️ ' + boss.name + ' has been summoned for [' + me.clanTag + ']!');
+  saveLocal();
+  renderAll();
+}
+async function raidHit() {
+  if (busy) return;
+  const me = active(); if (!me) return;
+  normalizeFighter(me);
+  if (me.atInn) { toast('You are checked in at the Red Dragon Inn — check out to raid.'); return; }
+  if (me.hp <= 0) { toast('You are knocked out — rest at the Red Dragon Inn first.'); return; }
+  if (remoteMode) {
+    const active = raidCache.data && raidCache.data.active;
+    if (!active) { toast('No active raid.'); return; }
+    setBusy(true);
+    try {
+      const data = await api('/raids/' + encodeURIComponent(active.id) + '/hit', { method: 'POST', body: JSON.stringify({ fighterId: me.id }) });
+      raidCache.data = { active: data.raid.status === 'active' ? data.raid : null, latest: data.raid };
+      const lines = ['⚔️ You hit ' + data.raid.bossName + ' for ' + data.dealt + ' damage! (' + data.raid.hp.toLocaleString() + ' HP left)'];
+      lines.push(data.bossDamage > 0 ? '💥 ' + data.raid.bossName + ' hits back for ' + data.bossDamage + '.' : '🛡️ ' + data.raid.bossName + '’s counterattack misses you.');
+      if (data.killed) {
+        lines.push('☠️ ' + data.raid.bossName + ' IS SLAIN! Your share of the spoils: +' + (data.rewards ? data.rewards.gold : 0) + ' gold, +' + (data.rewards ? data.rewards.fame : 0) + ' fame, +' + (data.rewards ? data.rewards.scale : 0) + ' 🐉 Wyrm Scale.');
+      }
+      await refreshRemote();
+      renderAll();
+      showRaidLog(lines);
+    } catch (e) { toast(e.message); }
+    finally { setBusy(false); }
+    return;
+  }
+  // Local mode: same numbers, device-local raid.
+  const raid = loadLocalRaid();
+  if (!raid || raid.status !== 'active') { toast('No active raid.'); return; }
+  if (Date.now() > raidTimeMs(raid.ends_at)) { raid.status = 'expired'; saveLocalRaid(raid); toast('The raid has expired.'); renderAll(); return; }
+  if (raid.clan_tag !== me.clanTag) { toast('That raid belongs to another clan.'); return; }
+  const boss = RAID_BOSSES[raid.boss_id]; if (!boss) return;
+  const contrib = raid.contributors[me.id] || { name: me.name, damage: 0, lastHit: 0 };
+  if (contrib.lastHit && Date.now() - contrib.lastHit < 2000) { toast('Too fast: raid hits are limited to one every 2 seconds.'); return; }
+  if (!spendTurns(me, 1)) { renderAll(); return; }
+  const dealt = Math.min(raidHitDamage(me, boss), raid.hp);
+  const back = raidBossDamage(me, boss);
+  me.hp = Math.max(0, me.hp - back);
+  raid.hp -= dealt;
+  contrib.name = me.name; contrib.damage += dealt; contrib.lastHit = Date.now();
+  raid.contributors[me.id] = contrib;
+  const lines = ['⚔️ You hit ' + raid.boss_name + ' for ' + dealt + ' damage! (' + raid.hp.toLocaleString() + ' HP left)'];
+  lines.push(back > 0 ? '💥 ' + raid.boss_name + ' hits back for ' + back + '.' : '🛡️ ' + raid.boss_name + '’s counterattack misses you.');
+  let killed = false;
+  if (raid.hp <= 0) {
+    killed = true;
+    raid.hp = 0; raid.status = 'dead';
+    const contribs = raidContribList(raid);
+    const total = contribs.reduce((a, c) => a + c.damage, 0) || 1;
+    contribs.forEach(c => {
+      const target = state.fighters.find(f => f.id === c.fighterId);
+      if (!target) return;
+      normalizeFighter(target);
+      target.gold += Math.floor(RAID_REWARDS.gold * c.damage / total);
+      target.fame += Math.floor(RAID_REWARDS.fame * c.damage / total);
+      target.materials.scale += Math.floor(RAID_REWARDS.scale * c.damage / total);
+    });
+    const myShare = Math.floor(RAID_REWARDS.gold * contrib.damage / total);
+    const myFame = Math.floor(RAID_REWARDS.fame * contrib.damage / total);
+    const myScale = Math.floor(RAID_REWARDS.scale * contrib.damage / total);
+    lines.push('☠️ ' + raid.boss_name + ' IS SLAIN! Your share of the spoils: +' + myShare + ' gold, +' + myFame + ' fame, +' + myScale + ' 🐉 Wyrm Scale.');
+  }
+  saveLocalRaid(raid);
+  saveLocal();
+  renderAll();
+  showRaidLog(lines);
 }
 
 /* ---------------- Gold sinks: Upgrades tab ---------------- */
@@ -617,14 +1249,15 @@ function renderUpgrades(me) {
     document.querySelector('[data-buy-consumable="' + k + '"]').disabled = me.gold < CONSUMABLES[k].price;
     document.querySelector('[data-use-consumable="' + k + '"]').disabled = !(me.potions && me.potions[k] > 0);
   });
-  const inv = (me.inventory || []).map(id => SHOP.find(i => i.id === id)).filter(Boolean);
-  $('enchantList').innerHTML = inv.length ? inv.map(item => {
-    const lvl = (me.enchants && me.enchants[item.id]) || 0;
-    const pk = primaryBonusKey(item);
+  const inv = (me.inventory || []).filter(inst => inst && shopItem(inst.baseId));
+  $('enchantList').innerHTML = inv.length ? inv.map(inst => {
+    const base = shopItem(inst.baseId);
+    const lvl = inst.enchant || 0;
+    const pk = primaryBonusKey(base);
     const cost = 250 * (lvl + 1);
     let total = 0; for (let l = lvl; l < 10; l++) total += 250 * (l + 1);
-    return '<div class="fighter"><div><strong>' + (item.legendary ? '🌟 ' : '') + esc(item.name) + (lvl ? ' +' + lvl : '') + '</strong> <span class="muted small">each level adds +1 ' + String(pk).toUpperCase() + (lvl >= 10 ? ' · MAXED' : ' · next level ' + cost + 'g · total to max: ' + total + 'g') + '</span></div>' +
-      (lvl >= 10 ? '<span class="pill">MAX +10</span>' : '<button class="btn" data-enchant="' + item.id + '"' + (me.gold < cost ? ' disabled' : '') + '>Enchant — ' + cost + 'g</button>') + '</div>';
+    return '<div class="fighter"><div><strong>' + instanceNameHtml(inst) + '</strong> <span class="muted small">each level adds +1 ' + String(pk).toUpperCase() + (lvl >= 10 ? ' · MAXED' : ' · next level ' + cost + 'g · total to max: ' + total + 'g') + '</span></div>' +
+      (lvl >= 10 ? '<span class="pill">MAX +10</span>' : '<button class="btn" data-enchant="' + inst.id + '"' + (me.gold < cost ? ' disabled' : '') + '>Enchant — ' + cost + 'g</button>') + '</div>';
   }).join('') : '<p class="muted">No gear yet — buy something in the Shop first.</p>';
   document.querySelectorAll('[data-enchant]').forEach(b => b.addEventListener('click', () => enchantItem(b.getAttribute('data-enchant'))));
   $('prestigeInfo').innerHTML = 'Prestige level: <strong>' + (me.prestige || 0) + '</strong> (+' + Math.round((me.prestige || 0) * 10) + '% gold &amp; XP on arena wins and training). ' + (me.level >= 10 ? 'You can prestige now: reset to level 1 with base stats, but keep your gold, gear, enchants, clan and fame — and gain a permanent +10% gold/XP, stacking every prestige.' : 'Reach level 10 to prestige: reset to level 1, keep gold/gear/clan/fame, gain a permanent +10% gold &amp; XP (stacks).');
@@ -632,15 +1265,15 @@ function renderUpgrades(me) {
   $('gildInfo').textContent = isGilded(me) ? 'Your name is gilded until ' + new Date(me.gildedUntil).toLocaleString() + '.' : 'Gild your name on the rank board, lobby and rival list for 7 days.';
   $('btnGild').disabled = me.gold < 500 || isGilded(me);
 }
-async function enchantItem(id) {
-  const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
+async function enchantItem(instanceId) {
+  const me = active(); const inst = me ? findInstance(me, instanceId) : null; if (!me || !inst) return;
   normalizeFighter(me);
-  const lvl = me.enchants[id] || 0;
-  if (lvl >= 10) { toast(item.name + ' is fully enchanted (+10).'); return; }
+  const lvl = inst.enchant || 0;
+  if (lvl >= 10) { toast(instanceLabel(inst) + ' is fully enchanted (+10).'); return; }
   const cost = 250 * (lvl + 1);
   if (me.gold < cost) { toast('Not enough gold to enchant.'); return; }
-  me.gold -= cost; me.enchants[id] = lvl + 1;
-  toast(item.name + ' enchanted to +' + (lvl + 1) + '!');
+  me.gold -= cost; inst.enchant = lvl + 1;
+  toast(instanceLabel(inst) + ' enchanted to +' + (lvl + 1) + '!');
   await persistFighter(me); renderAll();
 }
 function rankedBoard() {
@@ -699,6 +1332,48 @@ function renderHistory() {
   $('historyList').innerHTML = state.history.length ? state.history.map(h => '<div class="fighter"><div>' + esc(h.text) + '</div><span class="muted small">' + esc(h.when || '') + '</span></div>').join('') : '<p class="muted">No bouts yet.</p>';
 }
 
+/* ---------------- Arena drops (v2.5.0) ----------------
+   Elites, bosses and raid-tier bosses drop crafting materials on every
+   win, and sometimes a gear instance. Mirrored by the Worker
+   (srvRollDrops) so remote and local wins pay out identically. */
+function opponentTier(opp) { const t = opp.turns || 1; return t >= 5 ? 'raid' : t === 3 ? 'boss' : t === 2 ? 'elite' : 'normal'; }
+function weightedRarity(table) {
+  let total = 0; table.forEach(([, w]) => { total += w; });
+  let roll = Math.random() * total;
+  for (const [r, w] of table) { roll -= w; if (roll <= 0) return r; }
+  return table[table.length - 1][0];
+}
+function rollDropGear(tier) {
+  let pool, table;
+  if (tier === 'elite') { pool = SHOP.filter(i => !i.legendary); table = [['common', 50], ['rare', 35], ['epic', 15]]; }
+  else if (tier === 'boss') { pool = SHOP.slice(); table = [['common', 30], ['rare', 40], ['epic', 25], ['legendary', 5]]; }
+  else { pool = SHOP.slice(); table = [['rare', 30], ['epic', 40], ['legendary', 30]]; }
+  const item = pickRand(pool);
+  return makeInstance(item.id, weightedRarity(table));
+}
+function rollDrops(opp) {
+  const tier = opponentTier(opp);
+  const mats = { scrap: 0, essence: 0, scale: 0 };
+  let gear = null;
+  if (tier === 'elite') { mats.scrap = randInt(1, 2); if (Math.random() < 0.15) gear = rollDropGear(tier); }
+  else if (tier === 'boss') { mats.essence = randInt(1, 2); if (Math.random() < 0.30) gear = rollDropGear(tier); }
+  else if (tier === 'raid') { mats.scale = 1; mats.essence = randInt(1, 2); if (Math.random() < 0.50) gear = rollDropGear(tier); }
+  return { materials: mats, gear };
+}
+function applyDrops(f, opp, log) {
+  normalizeFighter(f);
+  const drops = rollDrops(opp);
+  ['scrap', 'essence', 'scale'].forEach(k => {
+    if (drops.materials[k] > 0) { f.materials[k] += drops.materials[k]; log.push('🎁 Loot: +' + drops.materials[k] + ' ' + MATERIAL_NAMES[k] + '.'); }
+  });
+  if (drops.gear) {
+    f.inventory.push(drops.gear);
+    const bt = bonusText(drops.gear.bonus);
+    log.push('🎁 Loot drop: ' + instanceLabel(drops.gear) + (bt ? ' (' + bt + ')' : '') + ' — added to your inventory!');
+  }
+  return drops;
+}
+
 /* ---------------- Actions ---------------- */
 async function arenaFight(idx) {
   if (busy) return;
@@ -735,6 +1410,7 @@ async function arenaFight(idx) {
     log.push('🏆 Victory! +' + g + ' gold, +' + opp.fame + ' fame, +' + x + ' XP.');
     notes.forEach(n => log.push(n));
     gainXp(me, x, log);
+    applyDrops(me, opp, log);
   } else { me.losses++; log.push('💀 Defeat. Heal at the Red Dragon Inn and try a weaker opponent.'); }
   await recordFight(me, { type: 'arena', opponent: opp.name, won: r.won, text: (r.won ? 'Beat ' : 'Lost to ') + opp.name + ' in ' + r.rounds + ' rounds', when: new Date().toLocaleString() });
   if (!remoteMode) { /* recordFight already saved */ }
@@ -780,32 +1456,33 @@ async function arenaFightRemote(idx, opp, t) {
 async function buyItem(id) {
   if (busy) return;
   const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
+  normalizeFighter(me);
   if (me.gold < item.price) { toast('Not enough gold — you need ' + (item.price - me.gold) + ' more.'); return; }
   if (item.price >= 500 && !await confirmAsync('Buy ' + item.name + ' for ' + item.price + ' gold?', 'Buy')) return;
-  me.gold -= item.price; me.inventory.push(id); toast('Bought ' + item.name + ' — equip it from your Inventory below.');
+  me.gold -= item.price; me.inventory.push(makeInstance(item.id, 'common')); toast('Bought ' + item.name + ' — equip it from your Inventory below.');
   await persistFighter(me); renderAll();
 }
-async function equipItem(id) {
-  const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
+async function equipItem(instanceId) {
+  const me = active(); const inst = me ? findInstance(me, instanceId) : null; if (!me || !inst) return;
+  const base = shopItem(inst.baseId); if (!base) return;
   const before = effectiveStats(me).maxHp;
-  me.equipped[item.slot] = id;
+  me.equipped[base.slot] = inst.id;
   const after = effectiveStats(me).maxHp;
   me.hp = Math.max(1, Math.min(after, me.hp + (after - before)));
   await persistFighter(me); renderAll();
 }
-async function sellItem(id) {
+async function sellItem(instanceId) {
   if (busy) return;
-  const me = active(); const item = SHOP.find(i => i.id === id); if (!me || !item) return;
+  const me = active(); const inst = me ? findInstance(me, instanceId) : null; if (!me || !inst) return;
   normalizeFighter(me);
-  const value = Math.floor(item.price / 2);
-  const ench = (me.enchants && me.enchants[id]) || 0;
-  if (!await confirmAsync('Sell ' + item.name + ' for ' + value + ' gold?' + (ench ? ' Its +' + ench + ' enchantment will be lost.' : ''), 'Sell')) return;
-  if (me.equipped && me.equipped[item.slot] === id) delete me.equipped[item.slot];
-  me.inventory = (me.inventory || []).filter(x => x !== id);
-  if (me.enchants) delete me.enchants[id];
+  const base = shopItem(inst.baseId); if (!base) return;
+  const value = instanceSellValue(inst);
+  if (!await confirmAsync('Sell ' + instanceLabel(inst) + ' for ' + value + ' gold?' + (inst.enchant ? ' Its +' + inst.enchant + ' enchantment will be lost.' : ''), 'Sell')) return;
+  if (me.equipped && me.equipped[base.slot] === inst.id) delete me.equipped[base.slot];
+  me.inventory = (me.inventory || []).filter(x => x.id !== inst.id);
   me.gold += value;
   me.hp = Math.min(me.hp, effectiveStats(me).maxHp);
-  toast('Sold ' + item.name + ' for ' + value + ' gold.');
+  toast('Sold ' + instanceLabel(inst) + ' for ' + value + ' gold.');
   await persistFighter(me); renderAll();
 }
 async function pvpDuel(defenderId) {
@@ -875,6 +1552,17 @@ function rollBotItem(slot, level) {
   for (let j = 0; j < pool.length; j++) { roll -= weights[j]; if (roll <= 0) return pool[j]; }
   return pool[pool.length - 1];
 }
+// 0-3 skills a bot of this level could plausibly have equipped: drawn
+// from the skills unlocked at its level/class, tactics = equip order.
+function rollBotSkills(botLike) {
+  const pool = SKILLS.filter(sk => skillUnlocked(botLike, sk));
+  const out = [];
+  const n = Math.min(pool.length, randInt(0, 3));
+  const shuffled = pool.slice();
+  for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = t; }
+  for (let i = 0; i < n; i++) out.push(shuffled[i].id);
+  return out;
+}
 // Same generator shape as the server's srvGenerateBot.
 function generateBot(challenger) {
   const level = Math.max(3, challenger.level + randInt(-3, 3));
@@ -885,14 +1573,15 @@ function generateBot(challenger) {
   let poolPts = 3 * (level - 1);
   while (poolPts-- > 0) { const k = randInt(0, 2); if (k === 0) attack++; else if (k === 1) strength++; else defense++; }
   attack = varyStat(attack); strength = varyStat(strength); defense = varyStat(defense); maxHp = varyStat(maxHp);
-  const equipped = {}, enchants = {}, inventory = [];
+  const equipped = {}, inventory = [];
   const maxEnch = level < 8 ? 0 : Math.min(5, Math.floor((level - 6) / 3));
   ['weapon', 'armor', 'amulet', 'boots'].forEach(slot => {
     const item = rollBotItem(slot, level);
-    equipped[slot] = item.id; inventory.push(item.id);
-    if (maxEnch > 0 && Math.random() < 0.4) enchants[item.id] = randInt(1, maxEnch);
+    const inst = { id: itemUid(), baseId: item.id, rarity: 'common', bonus: blankBonus(), enchant: 0 };
+    if (maxEnch > 0 && Math.random() < 0.4) inst.enchant = randInt(1, maxEnch);
+    equipped[slot] = inst.id; inventory.push(inst);
   });
-  return {
+  const bot = {
     id: 'bot', name: '🤖 ' + pickRand(BOT_NAMES) + ' (Bot)',
     charClass: cls.id, faction: pickRand(FACTIONS).id, description: '',
     level, xp: 0, gold: 0, fame: 0,
@@ -900,23 +1589,32 @@ function generateBot(challenger) {
     hp: maxHp, maxHp, attack, strength, defense,
     turns: MAX_TURNS, lastTurnAt: Date.now(), inventory, equipped,
     clanName: null, clanTag: null, atInn: false,
+    skills: [], tactics: [], materials: { scrap: 0, essence: 0, scale: 0 },
     wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
-    turnCapBonus: 0, enchants, potions: { draught: 0, tonic: 0, charm: 0 },
+    turnCapBonus: 0, enchants: {}, potions: { draught: 0, tonic: 0, charm: 0 },
     buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 }, prestige: 0, gildedUntil: 0, fatigue: {}, owner: null,
     createdAt: new Date().toISOString()
   };
+  bot.skills = rollBotSkills(bot);
+  bot.tactics = bot.skills.slice();
+  // The sim reads a player-defender's CURRENT hp; bots enter at their
+  // geared max HP, like the old stat-block conversion did.
+  bot.hp = effectiveStats(bot).maxHp;
+  return bot;
 }
 function botView(bot) {
   const eff = effectiveStats(bot);
   return {
     name: bot.name, charClass: bot.charClass, faction: bot.faction, level: bot.level, rating: bot.rating,
     hp: eff.maxHp, attack: eff.attack, strength: eff.strength, defense: eff.defense,
-    gear: Object.entries(bot.equipped || {}).map(([slot, itemId]) => { const item = SHOP.find(i => i.id === itemId); return item ? { slot, name: item.name } : null; }).filter(Boolean)
+    gear: Object.entries(bot.equipped || {}).map(([slot, instanceId]) => { const inst = findInstance(bot, instanceId); const item = inst ? shopItem(inst.baseId) : null; return item ? { slot, name: item.name, rarity: inst.rarity || 'common' } : null; }).filter(Boolean),
+    skills: (bot.tactics || []).map(id => { const sk = skillById(id); return sk ? sk.name : null; }).filter(Boolean)
   };
 }
 function botCardHtml(bot) {
   const gear = (bot.gear || []).map(g => esc(g.name)).join(' · ');
-  return '<div class="fighter"><div><strong>' + esc(bot.name) + '</strong> <span class="muted small">Lvl ' + bot.level + ' ' + esc(classById(bot.charClass).name) + ' · ' + esc(factionById(bot.faction).name) + ' · 🎖️ ' + bot.rating + ' rating</span>' + (gear ? '<br><span class="muted small">🛡️ Gear: ' + gear + '</span>' : '') + '</div></div>';
+  const skills = (bot.skills || []).join(' · ');
+  return '<div class="fighter"><div><strong>' + esc(bot.name) + '</strong> <span class="muted small">Lvl ' + bot.level + ' ' + esc(classById(bot.charClass).name) + ' · ' + esc(factionById(bot.faction).name) + ' · 🎖️ ' + bot.rating + ' rating</span>' + (gear ? '<br><span class="muted small">🛡️ Gear: ' + gear + '</span>' : '') + (skills ? '<br><span class="muted small">⚡ Skills: ' + esc(skills) + '</span>' : '') + '</div></div>';
 }
 function showBotRecap(bot, log) {
   document.querySelectorAll('.bot-card').forEach(el => el.remove());
@@ -957,9 +1655,7 @@ async function botFightRemote(me) {
 async function botFightLocal(me) {
   if (!spendTurns(me, 2)) { renderAll(); return; }
   const bot = generateBot(me);
-  const eff = effectiveStats(bot);
-  const defender = { name: bot.name, hp: eff.maxHp, attack: eff.attack, strength: eff.strength, defense: eff.defense };
-  const r = simulateFight(me, defender, false);
+  const r = simulateFight(me, bot, true);
   const log = r.log.slice();
   me.hp = r.attackerHpLeft;
   const oldRating = me.rating;
@@ -984,8 +1680,18 @@ function fillSelects() {
   const fac = FACTIONS.map(f => '<option value="' + f.id + '">' + f.name + '</option>').join('');
   $('classSelect').innerHTML = cls; $('factionSelect').innerHTML = fac;
   $('rivalClassSelect').innerHTML = cls; $('rivalFactionSelect').innerHTML = fac;
-  const update = () => { $('classBlurb').textContent = classById($('classSelect').value).blurb; };
-  $('classSelect').addEventListener('change', update); update();
+  // Creation detail boxes: flavour line first, then the mechanical truth.
+  const updateClass = () => {
+    const c = classById($('classSelect').value);
+    $('classBlurb').textContent = c.flavor + ' — ' + c.blurb;
+  };
+  const updateFaction = () => {
+    const f = factionById($('factionSelect').value);
+    const el = $('factionBlurb');
+    if (el) el.textContent = f.flavor + ' Factions are identity and flavour only — no stat bonus and no combat effect, so pick the banner you like.';
+  };
+  $('classSelect').addEventListener('change', updateClass); updateClass();
+  $('factionSelect').addEventListener('change', updateFaction); updateFaction();
 }
 document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('active')); b.classList.add('active');

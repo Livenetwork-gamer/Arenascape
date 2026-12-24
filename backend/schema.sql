@@ -90,3 +90,22 @@ CREATE TABLE IF NOT EXISTS fighter_ips (
   ip         TEXT NOT NULL,
   updated_at TEXT DEFAULT (datetime('now'))
 );
+
+-- Clan raids (v2.5.0): one shared-HP boss per clan at a time.
+-- contributors is a JSON object: fighterId -> { name, damage, lastHit }.
+-- status is 'active' | 'dead' | 'expired' (expiry is applied lazily on
+-- read/hit once ends_at passes; raids last 72 hours).
+CREATE TABLE IF NOT EXISTS raids (
+  id           TEXT PRIMARY KEY,
+  clan_tag     TEXT NOT NULL,
+  boss_id      TEXT NOT NULL,
+  boss_name    TEXT NOT NULL,
+  max_hp       INTEGER NOT NULL,
+  hp           INTEGER NOT NULL,
+  started_at   TEXT DEFAULT (datetime('now')),
+  ends_at      TEXT NOT NULL,
+  contributors TEXT NOT NULL DEFAULT '{}',
+  status       TEXT NOT NULL DEFAULT 'active'
+);
+
+CREATE INDEX IF NOT EXISTS idx_raids_clan ON raids (clan_tag, status);

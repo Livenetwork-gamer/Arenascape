@@ -19,6 +19,13 @@ main{max-width:1020px;margin:0 auto;padding:18px}
 .meter{height:8px;background:#0d0f14;border:1px solid var(--border);border-radius:99px;margin-top:10px;overflow:hidden}
 .meter>div{height:100%;border-radius:99px;transition:width .45s ease}
 .hp-meter>div{background:linear-gradient(90deg,#96281b,#e74c3c)}
+.raid-meter{height:14px}
+.raid-meter>div{background:linear-gradient(90deg,#5b2a86,#a55eea)}
+.rarity-common{color:inherit}
+.rarity-rare{color:#5aa2ff;font-weight:bold}
+.rarity-epic{color:#b678ff;font-weight:bold}
+.rarity-legendary{color:#f3cd6e;font-weight:bold}
+.skill-locked{opacity:.65}
 .xp-meter>div{background:linear-gradient(90deg,#b57f1f,var(--accent))}
 .pill{background:#3a2f16;color:#f3d27a;border-radius:999px;padding:2px 10px;font-size:13px}.pill.inn{background:#173a26;color:#8ff0b3}
 .pill.legendary{background:#4a3510;color:#ffd970;font-weight:bold}

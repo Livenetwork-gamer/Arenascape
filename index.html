@@ -73,6 +73,7 @@
     <details class="patchnotes">
       <summary>📜 Patch Notes</summary>
       <div class="muted small">
+        <p><strong>v2.5.0 — Dec 23, 2026:</strong> <strong>Skills, loot &amp; clan raids.</strong> ⚡ <strong>Skills &amp; tactics:</strong> 12 skills to unlock as you level (a few arrive earlier for their home class) — equip up to 3 in the Training tab and order them as a tactics list; in every fight your fighter fires the first ready skill each round, from Power Strike and Poison Blade to Second Wind and Last Stand. Bots duel with skills too. 🎒 <strong>Loot &amp; crafting:</strong> gear is now individual items — elites, bosses and raid bosses drop crafting materials on every win and sometimes gear, and dropped/forged pieces carry a rarity (Common, Rare, Epic, Legendary) with bonus stats rolled on top. The Shop gains a 🔨 <strong>Forge</strong>: craft items at a chosen rarity or upgrade a piece you own, and the three Wyrm pieces worn together grant a set bonus. Enchants now live on each item. ☠️ <strong>Clan raids:</strong> the Clan tab can summon Ssyth, the World-Wyrm (60,000 HP) or Ragnok, Herald of the Pit (90,000 HP) for 500 gold — your whole clan chips at one shared health bar for up to 72 hours, and the kill splits 5,000 gold, 300 fame and Wyrm Scales by damage share. 🎭 <strong>Creation screen:</strong> classes and factions now show their flavour and exactly what they do — classes list their real starting bonuses; factions say honestly that they are flavour only.</p>
         <p><strong>v2.0.3b — Dec 21, 2026 (hotfix):</strong> <strong>Scroll-linked HUD.</strong> The character card now shrinks gradually <em>as you scroll</em> — easing down to the mini bar while you scroll and growing back as you return to the top — instead of changing after you stop. Its size no longer affects the page layout, so scrolling stays smooth at any speed. Same HUD, same look.</p>
         <p><strong>v2.0.3a — Dec 21, 2026 (hotfix):</strong> <strong>Smoother scrolling.</strong> The character card used to collapse the instant you crossed a scroll line — mid-drag — which made slow scrolling catch and jump (only a flick felt smooth) and left ghost trails on iPhone. The card now waits until your scroll settles, then eases down to the mini bar (and back up) instead of snapping. No visual changes — same HUD, same mini bar.</p>
         <p><strong>v2.0.3 — Dec 21, 2026:</strong> <strong>Random PvP bots.</strong> The PvP tab gains a 🤖 <strong>Fight a Bot</strong> button: a generated opponent with random stats and random gear, matched near your level (±3). In remote mode the server generates and rolls the whole bout, so it can't be forged or re-rolled. A bot duel pays the same fame and gold as a human duel, but rating moves at <strong>half rate</strong> — and bots never show up in the Lobby, on the rank board, or in your scout list.</p>
@@ -110,6 +111,7 @@
       </label>
       <label>Description (max 120 characters) <input maxlength="120" name="description" placeholder="A short story for your fighter"></label>
       <p id="classBlurb" class="muted small"></p>
+      <p id="factionBlurb" class="muted small"></p>
       <button class="btn primary" type="submit">Create &amp; Play</button>
     </form>
   </section>
@@ -153,6 +155,13 @@
           <button class="btn" data-train5="defense">Defense ×5 (5 turns)</button>
         </div>
         <div id="trainLog" class="log small-log">Choose a skill to train. Each session also grants XP (shown in the log). Turns regenerate 1 every 5 minutes.</div>
+        <hr>
+        <h3>⚡ Skills &amp; Tactics</h3>
+        <p class="muted small">Equip up to <strong>3 skills</strong> and order them as a tactics list. Fights resolve automatically: each round, your fighter uses the <strong>first skill in the list</strong> that is off cooldown and whose trigger condition holds — otherwise it makes a normal attack. The same tactics drive arena fights, PvP and bot duels, on attack and defence. Skills unlock by level; a few unlock earlier for their home class.</p>
+        <h4>Your tactics order</h4>
+        <div id="tacticsList" class="fighter-list"></div>
+        <h4>All skills</h4>
+        <div id="skillList" class="fighter-list"></div>
       </div>
     </div>
 
@@ -163,6 +172,14 @@
         <div id="shopList" class="grid"></div>
         <h3>Your Inventory</h3>
         <div id="inventoryList" class="fighter-list"></div>
+        <hr>
+        <h3>🔨 The Forge</h3>
+        <p class="muted small">Every piece of gear is an individual item with a <strong>rarity</strong> — <span class="rarity-common">Common</span>, <span class="rarity-rare">Rare</span>, <span class="rarity-epic">Epic</span>, <span class="rarity-legendary">Legendary</span> — and rarer pieces carry bonus stats rolled on top of the base item. Sell value scales with rarity too. Wearing <strong>Wyrmfang Blade + Heart of the Wyrm + Stormherald Plate</strong> together grants the Wyrm set bonus: +8 ATK, +8 STR, +25 HP.</p>
+        <p id="forgeMaterials" class="muted small"></p>
+        <div id="forgeCraft"></div>
+        <h4>Upgrade gear</h4>
+        <p class="muted small">Raise one of your items one rarity step — its rolled bonus is re-rolled at the new tier; its enchantment is kept.</p>
+        <div id="forgeList" class="fighter-list"></div>
       </div>
     </div>
 
@@ -199,6 +216,10 @@
           <label>Tag (2–5 characters, shown in [brackets] — permanent) <input required maxlength="5" name="clanTag" placeholder="e.g. EMBER"></label>
           <button class="btn primary" type="submit">Found Clan — 200 gold</button>
         </form>
+        <hr>
+        <h3>☠️ Clan Raids</h3>
+        <div id="raidSection"></div>
+        <div id="raidLog" class="log small-log hidden"></div>
       </div>
     </div>
 
@@ -288,8 +309,14 @@
         <p class="muted">Resting (10g) fully heals you, refills your turns, and while you're checked in <strong>nobody can duel you</strong> — new fighters start here for exactly that reason. Resting again while checked in is <strong>Extend Stay</strong>: another 10g to refill heal + turns without checking out. You can't fight arena bouts while checked in; check out first. The Luxury Suite (100g) is a rest that also grants +25% gold/XP on your next 3 arena wins.</p>
         <h3>PvP</h3>
         <p class="muted">Duels cost 2 turns and move both fighters' fame, gold and Elo-style rating. Protection rules: fighters resting at the Inn can't be dueled, fighters <strong>below level 3 can't be dueled at all</strong>, and you can only duel fighters <strong>within 5 levels</strong> of your own. Offline fighters can be dueled — keep yours at the Inn when you're away if you don't want to be farmed. You can also duel generated <strong>bots</strong> (🤖 Fight a Bot): random stats and gear near your level, full fame and gold, but rating moves at half rate.</p>
+        <h3>Skills &amp; tactics</h3>
+        <p class="muted">There are <strong>12 skills</strong>, unlocked by level (a few unlock earlier for their home class — Shield Wall for Knights, Arcane Surge for Battle Mages, Bloodlust for Duelists, Flurry for Rangers). Equip up to <strong>3</strong> in the Training tab and order them into a <strong>tactics list</strong>: fights are automatic, and each round your fighter fires the first skill in the list that is off cooldown and whose condition holds (Second Wind only below 50% HP, Execute only against a target below 30% HP, Last Stand only below 25% HP), otherwise it attacks normally. Cooldowns are counted in rounds and reset every fight. The same tactics apply when your fighter is attacked in PvP, and bots fight with skills of their own. If you Prestige, skills above your new level stay equipped but stay benched until you reach their level again.</p>
         <h3>Gear, enchanting, selling</h3>
-        <p class="muted">One item per slot (weapon / armor / amulet / boots); equipping a better piece replaces the old one, and +HP gear raises your current HP by the same amount. Every shop card shows how an item compares with what you're wearing. Gear can be <strong>sold back for 50%</strong> from your Inventory. Enchanting (Upgrades tab) adds +1 to an item's <em>main</em> stat per level — the shop card and the enchant list both say which stat — up to +10, at 250g × level.</p>
+        <p class="muted">One item per slot (weapon / armor / amulet / boots); equipping a better piece replaces the old one, and +HP gear raises your current HP by the same amount. Every shop card shows how an item compares with what you're wearing. Every piece of gear is an individual item with a <strong>rarity</strong> (Common / Rare / Epic / Legendary): rarer pieces carry <strong>bonus stats rolled on top</strong> of the base item, and sell back for 50% of price × rarity (×1 / ×1.5 / ×2.5 / ×4). Enchanting (Upgrades tab) adds +1 to an item's <em>main</em> stat per level — the shop card and the enchant list both say which stat — up to +10, at 250g × level, and the enchantment belongs to that individual item. Wearing <strong>Wyrmfang Blade, Heart of the Wyrm and Stormherald Plate</strong> together adds the Wyrm set bonus: +8 ATK, +8 STR, +25 HP.</p>
+        <h3>Loot &amp; the Forge</h3>
+        <p class="muted">⚔️ Elites, 💀 Bosses and ☠️ Raid Bosses drop <strong>materials on every win</strong> — Scrap from elites, Essence from bosses, Wyrm Scales from raid bosses — and sometimes a piece of gear (elites 15%, bosses 30%, raid bosses 50%, with better rarities the higher the tier). Spend materials at the 🔨 <strong>Forge</strong> in the Shop tab: craft a random item of a slot at Rare (5 Scrap + 150g), Epic (8 Essence + 400g) or Legendary (3 Scales + 8 Essence + 1200g), or upgrade a piece you own one rarity step for the same prices — its bonus is re-rolled, its enchantment kept.</p>
+        <h3>Clan raids</h3>
+        <p class="muted">A clan member with 500 gold can summon a raid boss from the Clan tab: <strong>Ssyth, the World-Wyrm</strong> (60,000 HP) or <strong>Ragnok, Herald of the Pit</strong> (90,000 HP). The whole clan attacks <strong>one shared health bar</strong> for up to <strong>72 hours</strong>: each Raid Hit costs 1 turn, rolls up to 5 attack rounds against the boss's defence — and the boss lands one hit back. When it dies, <strong>5,000 gold, 300 fame and 6 Wyrm Scales split by each fighter's share of the damage</strong>. If the timer runs out, the raid expires with no rewards. Raid damage is rolled by the server, never reported by a browser.</p>
         <h3>Prestige</h3>
         <p class="muted">At level 10+ you may Prestige: level, XP and base stats reset to 1, but you <strong>keep</strong> gold, gear &amp; enchantments, clan, fame, rating, PvP record, turn upgrades and consumables — and gain a permanent +10% gold &amp; XP, stacking per prestige. The button asks for confirmation and lists all of this again.</p>
         <h3>Protecting your fighter</h3>

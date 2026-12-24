@@ -16,6 +16,9 @@
 //   POST   /pvp/matchmake  { fighterId }     random matchmaking (POST version)
 //   POST   /pvp/result     { winnerId, loserId }  record a PvP result on BOTH fighters
 //   POST   /pvp/bot-fight  { fighterId }  server-generated bot duel (v2.0.3)
+//   GET    /raids?clanTag=                   active raid + latest for a clan (v2.5.0)
+//   POST   /raids          { fighterId, bossId }  start a clan raid (500g fee)
+//   POST   /raids/:id/hit  { fighterId }     server-rolled raid hit
 //   POST   /accounts       { username, passHash }  create an account
 //   POST   /accounts/login { username, passHash }  verify credentials
 
@@ -176,6 +179,85 @@ const SRV_SHOP = [
   { id: 'aegis-of-the-pit-god', name: 'Aegis of the Pit God', slot: 'armor', price: 4800, bonus: { defense: 24, hp: 70 }, legendary: true },
   { id: 'godslayer', name: 'Godslayer', slot: 'weapon', price: 5000, bonus: { attack: 28, strength: 16 }, legendary: true }
 ];
+/* --- Skills (v2.5.0) — identical data + rules to js/game.js SKILLS --- */
+const SRV_SKILLS = [
+  { id: 'power-strike', name: 'Power Strike', unlock: { level: 2 }, cooldown: 3 },
+  { id: 'poison-blade', name: 'Poison Blade', unlock: { level: 3 }, cooldown: 4 },
+  { id: 'shield-wall', name: 'Shield Wall', unlock: { level: 3, classId: 'knight', classLevel: 2 }, cooldown: 5 },
+  { id: 'second-wind', name: 'Second Wind', unlock: { level: 4 }, cooldown: 6 },
+  { id: 'arcane-surge', name: 'Arcane Surge', unlock: { level: 4, classId: 'battlemage', classLevel: 3 }, cooldown: 4 },
+  { id: 'execute', name: 'Execute', unlock: { level: 5 }, cooldown: 3 },
+  { id: 'bloodlust', name: 'Bloodlust', unlock: { level: 5, classId: 'duelist', classLevel: 4 }, cooldown: 6 },
+  { id: 'sunder', name: 'Sunder', unlock: { level: 5 }, cooldown: 5 },
+  { id: 'flurry', name: 'Flurry', unlock: { level: 6, classId: 'ranger', classLevel: 5 }, cooldown: 5 },
+  { id: 'pommel-strike', name: 'Pommel Strike', unlock: { level: 6 }, cooldown: 6 },
+  { id: 'leeching-blow', name: 'Leeching Blow', unlock: { level: 8 }, cooldown: 5 },
+  { id: 'last-stand', name: 'Last Stand', unlock: { level: 9 }, cooldown: 6 }
+];
+function srvSkillById(id) { return SRV_SKILLS.find(s => s.id === id) || null; }
+/* --- Item instances (v2.5.0) — identical rules to js/game.js --- */
+const SRV_RARITIES = { common: true, rare: true, epic: true, legendary: true }; // known-rarity check for migration
+function srvItemUid() { return 'i_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
+function srvShopItem(baseId) { return SRV_SHOP.find(i => i.id === baseId) || null; }
+function srvBlankBonus() { return { atk: 0, str: 0, def: 0, hp: 0 }; }
+function srvPrimaryBonusKey(item) {
+  let best = null, bestVal = -1;
+  Object.entries(item.bonus || {}).forEach(([k, v]) => { if (v > bestVal) { bestVal = v; best = k; } });
+  return best;
+}
+function srvInstanceStats(inst) {
+  const base = inst && srvShopItem(inst.baseId);
+  if (!base) return null;
+  const st = { attack: base.bonus.attack || 0, strength: base.bonus.strength || 0, defense: base.bonus.defense || 0, hp: base.bonus.hp || 0 };
+  const b = inst.bonus || {};
+  st.attack += b.atk || 0; st.strength += b.str || 0; st.defense += b.def || 0; st.hp += b.hp || 0;
+  const ench = inst.enchant || 0;
+  if (ench > 0) { const pk = srvPrimaryBonusKey(base); if (pk) st[pk] += ench; }
+  return st;
+}
+function srvFindInstance(f, instanceId) { return (f.inventory || []).find(i => i && i.id === instanceId) || null; }
+/* Pre-v2.5.0 gear migration — same algorithm as the client's
+   migrateGear: shop-id strings become common instances 1:1, the legacy
+   type-level enchant lands on the first instance of that base item,
+   equipped slots are re-pointed at instance ids. Idempotent. */
+function srvMigrateGear(f) {
+  if (!Array.isArray(f.inventory)) f.inventory = [];
+  if (!f.equipped || typeof f.equipped !== 'object') f.equipped = {};
+  const oldEnchants = f.enchants || {};
+  const enchantUsed = new Set();
+  const byBase = {};
+  const newInv = [];
+  f.inventory.forEach(entry => {
+    if (typeof entry === 'string') {
+      const ench = enchantUsed.has(entry) ? 0 : (oldEnchants[entry] || 0);
+      enchantUsed.add(entry);
+      const inst = { id: srvItemUid(), baseId: entry, rarity: 'common', bonus: srvBlankBonus(), enchant: ench };
+      newInv.push(inst); (byBase[entry] = byBase[entry] || []).push(inst);
+    } else if (entry && typeof entry === 'object' && entry.baseId) {
+      if (!entry.id) entry.id = srvItemUid();
+      if (!entry.rarity || !SRV_RARITIES[entry.rarity]) entry.rarity = 'common';
+      if (!entry.bonus || typeof entry.bonus !== 'object') entry.bonus = srvBlankBonus();
+      if (entry.enchant == null) entry.enchant = 0;
+      newInv.push(entry); (byBase[entry.baseId] = byBase[entry.baseId] || []).push(entry);
+    }
+  });
+  f.inventory = newInv;
+  const used = new Set();
+  Object.keys(f.equipped).forEach(slot => {
+    const v = f.equipped[slot];
+    if (typeof v !== 'string') { delete f.equipped[slot]; return; }
+    const byId = f.inventory.find(i => i.id === v);
+    if (byId) { used.add(byId.id); return; }
+    const cand = (byBase[v] || []).find(i => !used.has(i.id));
+    if (cand) { f.equipped[slot] = cand.id; used.add(cand.id); return; }
+    const ench = enchantUsed.has(v) ? 0 : (oldEnchants[v] || 0);
+    enchantUsed.add(v);
+    const inst = { id: srvItemUid(), baseId: v, rarity: 'common', bonus: srvBlankBonus(), enchant: ench };
+    f.inventory.push(inst); used.add(inst.id); f.equipped[slot] = inst.id;
+  });
+  f.enchants = {};
+  return f;
+}
 function srvNormalize(f) {
   if (!f) return f;
   if (f.turnCapBonus == null) f.turnCapBonus = 0;
@@ -187,31 +269,30 @@ function srvNormalize(f) {
   if (f.pinHash === undefined) f.pinHash = null;
   if (!f.fatigue) f.fatigue = {};
   if (f.owner === undefined) f.owner = null;
+  // v2.5.0: skills/tactics/materials defaults (same rules as the client).
+  if (!Array.isArray(f.skills)) f.skills = [];
+  f.skills = f.skills.filter(id => srvSkillById(id));
+  if (!Array.isArray(f.tactics)) f.tactics = [];
+  f.tactics = f.tactics.filter(id => f.skills.includes(id));
+  f.skills.forEach(id => { if (!f.tactics.includes(id)) f.tactics.push(id); });
+  if (!f.materials || typeof f.materials !== 'object') f.materials = { scrap: 0, essence: 0, scale: 0 };
+  ['scrap', 'essence', 'scale'].forEach(k => { if (typeof f.materials[k] !== 'number') f.materials[k] = 0; });
+  srvMigrateGear(f);
   return f;
 }
-function srvPrimaryBonusKey(item) {
-  let best = null, bestVal = -1;
-  Object.entries(item.bonus || {}).forEach(([k, v]) => { if (v > bestVal) { bestVal = v; best = k; } });
-  return best;
-}
+const SRV_WYRM_SET = ['wyrmfang-blade', 'heart-of-the-wyrm', 'stormherald-plate'];
 function srvEffectiveStats(f) {
   const s = { attack: f.attack, strength: f.strength, defense: f.defense, maxHp: f.maxHp };
-  Object.values(f.equipped || {}).forEach(itemId => {
-    const item = SRV_SHOP.find(i => i.id === itemId);
-    if (!item) return;
-    if (item.bonus.attack) s.attack += item.bonus.attack;
-    if (item.bonus.strength) s.strength += item.bonus.strength;
-    if (item.bonus.defense) s.defense += item.bonus.defense;
-    if (item.bonus.hp) s.maxHp += item.bonus.hp;
-    const ench = (f.enchants && f.enchants[itemId]) || 0;
-    if (ench > 0) {
-      const pk = srvPrimaryBonusKey(item);
-      if (pk === 'attack') s.attack += ench;
-      else if (pk === 'strength') s.strength += ench;
-      else if (pk === 'defense') s.defense += ench;
-      else if (pk === 'hp') s.maxHp += ench;
-    }
+  const equippedBases = [];
+  Object.values(f.equipped || {}).forEach(instanceId => {
+    const inst = srvFindInstance(f, instanceId);
+    if (!inst) return;
+    const st = srvInstanceStats(inst);
+    if (!st) return;
+    s.attack += st.attack; s.strength += st.strength; s.defense += st.defense; s.maxHp += st.hp;
+    equippedBases.push(inst.baseId);
   });
+  if (SRV_WYRM_SET.every(id => equippedBases.includes(id))) { s.attack += 8; s.strength += 8; s.maxHp += 25; }
   return s;
 }
 function srvFatigueMult(count) { return count >= 10 ? 0.25 : count >= 6 ? 0.5 : count >= 3 ? 0.75 : 1; }
@@ -239,34 +320,196 @@ function srvGainXp(f, amount, log) {
     if (log) log.push('⭐ LEVEL UP! ' + f.name + ' is now level ' + f.level + '. Max HP increased, fully healed.');
   }
 }
-// Same math as the client's simulateFight with defenderIsPlayer = false:
+// Same math as the client's simulateFight — mirrored line for line,
+// including the v2.5.0 skill state (cooldowns, poison, buffs, defense
+// debuffs, stun). A combatant with no skills fights exactly as before:
 // hit = ATK roll vs DEF; damage = STR x (0.5-1.5) - 35% DEF, min 1;
 // attacker strikes first; 200-round cap.
-function srvSimulateFight(attacker, defender) {
-  const aS = srvEffectiveStats(attacker);
-  const dS = defender;
-  let aHp = attacker.hp, dHp = defender.hp;
-  const log = [];
-  log.push('⚔️ ' + attacker.name + ' (HP ' + aHp + ') vs ' + defender.name + ' (HP ' + dHp + ')');
-  let round = 0;
-  while (aHp > 0 && dHp > 0 && round < 200) {
-    round++;
-    // attacker strikes
-    if (Math.random() * 20 + aS.attack > Math.random() * 20 + (dS.defense || 0)) {
-      const dmg = Math.max(1, Math.round((aS.strength * (0.5 + Math.random())) - (dS.defense || 0) * 0.35));
-      dHp -= dmg; log.push('Round ' + round + ': ' + attacker.name + ' hits for ' + dmg + '. (' + Math.max(0, dHp) + ' HP left)');
-    } else log.push('Round ' + round + ': ' + attacker.name + ' misses.');
-    if (dHp <= 0) break;
-    // defender strikes
-    const dAtk = defender.attack;
-    const dStr = defender.strength;
-    if (Math.random() * 20 + dAtk > Math.random() * 20 + aS.defense) {
-      const dmg = Math.max(1, Math.round((dStr * (0.5 + Math.random())) - aS.defense * 0.35));
-      aHp -= dmg; log.push('Round ' + round + ': ' + defender.name + ' hits for ' + dmg + '. (' + Math.max(0, aHp) + ' HP left)');
-    } else log.push('Round ' + round + ': ' + defender.name + ' misses.');
+function srvMakeCombatant(name, stats, hp, maxHp, fighter) {
+  return {
+    name, stats, hp, maxHp,
+    tactics: fighter && Array.isArray(fighter.tactics) ? fighter.tactics.slice() : [],
+    skills: fighter && Array.isArray(fighter.skills) ? fighter.skills : [],
+    level: fighter ? (fighter.level || 1) : 1, charClass: fighter ? fighter.charClass : null,
+    cds: {}, poisonDmg: 0, poisonRounds: 0, defBuff: 0, defBuffRounds: 0,
+    atkBuff: 0, strBuff: 0, buffRounds: 0, defDown: 0, defDownRounds: 0, stunned: false
+  };
+}
+function srvCAtk(c) { return c.stats.attack + (c.buffRounds > 0 ? c.atkBuff : 0); }
+function srvCStr(c) { return c.stats.strength + (c.buffRounds > 0 ? c.strBuff : 0); }
+function srvCDef(c) { return Math.max(0, (c.stats.defense || 0) + (c.defBuffRounds > 0 ? c.defBuff : 0) - (c.defDownRounds > 0 ? c.defDown : 0)); }
+function srvPickSkill(c, foe) {
+  for (const id of c.tactics) {
+    if (!c.skills.includes(id)) continue;
+    const sk = srvSkillById(id); if (!sk) continue;
+    if ((c.cds[id] || 0) > 0) continue;
+    const need = (sk.unlock.classId && c.charClass === sk.unlock.classId) ? sk.unlock.classLevel : sk.unlock.level;
+    if (c.level < need) continue;
+    if (sk.id === 'second-wind' && !(c.hp < c.maxHp * 0.5)) continue;
+    if (sk.id === 'execute' && !(foe.hp < foe.maxHp * 0.3)) continue;
+    if (sk.id === 'last-stand' && !(c.hp < c.maxHp * 0.25)) continue;
+    return sk;
   }
-  const won = dHp <= 0 && aHp > 0;
-  return { won, attackerHpLeft: Math.max(0, aHp), defenderHpLeft: Math.max(0, dHp), rounds: round, log };
+  return null;
+}
+function srvStrike(att, def, log, round, opts) {
+  const mult = (opts && opts.mult) || 1;
+  const dDef = srvCDef(def) * ((opts && opts.defScale) || 1);
+  if (Math.random() * 20 + srvCAtk(att) > Math.random() * 20 + dDef) {
+    const base = Math.max(1, Math.round(srvCStr(att) * (0.5 + Math.random()) - dDef * 0.35));
+    const dmg = Math.max(1, Math.round(base * mult));
+    def.hp -= dmg;
+    log.push('Round ' + round + ': ' + att.name + ' hits for ' + dmg + '. (' + Math.max(0, def.hp) + ' HP left)');
+    return { hit: true, dmg };
+  }
+  log.push('Round ' + round + ': ' + att.name + ' misses.');
+  return { hit: false, dmg: 0 };
+}
+function srvTakeTurn(att, def, log, round) {
+  if (att.poisonRounds > 0) {
+    att.hp -= att.poisonDmg;
+    att.poisonRounds--;
+    log.push('☠️ ' + att.name + ' takes ' + att.poisonDmg + ' poison damage. (' + Math.max(0, att.hp) + ' HP left)');
+    if (att.hp <= 0) return;
+  }
+  if (att.stunned) { att.stunned = false; log.push('💫 ' + att.name + ' is stunned and cannot attack!'); return; }
+  const sk = srvPickSkill(att, def);
+  if (!sk) { srvStrike(att, def, log, round, null); return; }
+  att.cds[sk.id] = sk.cooldown;
+  log.push('Round ' + round + ': ⚡ ' + att.name + ' uses ' + sk.name + '!');
+  switch (sk.id) {
+    case 'power-strike': srvStrike(att, def, log, round, { mult: 2 }); break;
+    case 'execute': srvStrike(att, def, log, round, { mult: 1.75 }); break;
+    case 'last-stand': srvStrike(att, def, log, round, { mult: 2.5 }); break;
+    case 'arcane-surge': srvStrike(att, def, log, round, { defScale: 0.5 }); break;
+    case 'flurry':
+      srvStrike(att, def, log, round, { mult: 0.6 });
+      if (def.hp > 0) srvStrike(att, def, log, round, { mult: 0.6 });
+      break;
+    case 'poison-blade': {
+      const r = srvStrike(att, def, log, round, null);
+      if (r.hit && def.hp > 0) { def.poisonDmg = Math.max(2, Math.round(srvCStr(att) * 0.2)); def.poisonRounds = 3; log.push('☠️ ' + def.name + ' is poisoned (' + def.poisonDmg + ' damage/round for 3 rounds)!'); }
+      break;
+    }
+    case 'sunder': {
+      const r = srvStrike(att, def, log, round, null);
+      if (r.hit && def.hp > 0) { def.defDown = 4; def.defDownRounds = 3; log.push('🔨 ' + def.name + '’s armor is sundered (-4 DEF for 3 rounds)!'); }
+      break;
+    }
+    case 'leeching-blow': {
+      const r = srvStrike(att, def, log, round, null);
+      if (r.hit && r.dmg > 0) { const heal = Math.min(Math.floor(r.dmg / 2), att.maxHp - att.hp); if (heal > 0) { att.hp += heal; log.push('🩸 ' + att.name + ' leeches ' + heal + ' HP. (' + att.hp + ' HP left)'); } }
+      break;
+    }
+    case 'pommel-strike': {
+      const r = srvStrike(att, def, log, round, { mult: 0.5 });
+      if (r.hit && def.hp > 0) { def.stunned = true; log.push('💫 ' + def.name + ' is stunned!'); }
+      break;
+    }
+    case 'second-wind': {
+      const heal = Math.min(Math.round(att.maxHp * 0.25), att.maxHp - att.hp);
+      att.hp += heal;
+      log.push('💚 ' + att.name + ' catches a Second Wind and recovers ' + heal + ' HP. (' + att.hp + ' HP left)');
+      break;
+    }
+    case 'shield-wall': att.defBuff = 8; att.defBuffRounds = 2; log.push('🛡️ ' + att.name + ' raises a Shield Wall (+8 DEF for 2 rounds).'); break;
+    case 'bloodlust': att.atkBuff = 6; att.strBuff = 6; att.buffRounds = 3; log.push('🔥 ' + att.name + ' gives in to Bloodlust (+6 ATK, +6 STR for 3 rounds).'); break;
+    default: srvStrike(att, def, log, round, null);
+  }
+}
+function srvEndRound(c) {
+  Object.keys(c.cds).forEach(k => { if (c.cds[k] > 0) c.cds[k]--; });
+  if (c.defBuffRounds > 0) c.defBuffRounds--;
+  if (c.buffRounds > 0) c.buffRounds--;
+  if (c.defDownRounds > 0) c.defDownRounds--;
+}
+function srvSimulateFight(attacker, defender, defenderIsPlayer) {
+  const aS = srvEffectiveStats(attacker);
+  const dS = defenderIsPlayer ? srvEffectiveStats(defender) : defender;
+  const A = srvMakeCombatant(attacker.name, aS, attacker.hp, aS.maxHp, attacker);
+  const D = srvMakeCombatant(defender.name, dS, defender.hp, defenderIsPlayer ? dS.maxHp : defender.hp, defenderIsPlayer ? defender : null);
+  const log = [];
+  log.push('⚔️ ' + attacker.name + ' (HP ' + A.hp + ') vs ' + defender.name + ' (HP ' + D.hp + ')');
+  let round = 0;
+  while (A.hp > 0 && D.hp > 0 && round < 200) {
+    round++;
+    srvTakeTurn(A, D, log, round);
+    if (D.hp > 0 && A.hp > 0) srvTakeTurn(D, A, log, round);
+    srvEndRound(A); srvEndRound(D);
+  }
+  const won = D.hp <= 0 && A.hp > 0;
+  return { won, attackerHpLeft: Math.max(0, A.hp), defenderHpLeft: Math.max(0, D.hp), rounds: round, log };
+}
+/* --- Arena drops (v2.5.0) — mirrored from js/game.js --- */
+function srvOpponentTier(opp) { const t = opp.turns || 1; return t >= 5 ? 'raid' : t === 3 ? 'boss' : t === 2 ? 'elite' : 'normal'; }
+function srvRollRarityBonus(base, rarity) {
+  const bonus = srvBlankBonus();
+  if (!base || !rarity || rarity === 'common') return bonus;
+  const total = rarity === 'rare' ? srvRandInt(1, 2) : rarity === 'epic' ? srvRandInt(3, 5) : srvRandInt(6, 9);
+  const keys = [];
+  if (base.bonus.attack) keys.push('atk');
+  if (base.bonus.strength) keys.push('str');
+  if (base.bonus.defense) keys.push('def');
+  keys.push('hp');
+  for (let i = 0; i < total; i++) { const k = srvPick(keys); if (k === 'hp') bonus.hp += 5; else bonus[k] += 1; }
+  return bonus;
+}
+function srvMakeInstance(baseId, rarity) {
+  const base = srvShopItem(baseId);
+  const r = rarity && SRV_RARITIES[rarity] ? rarity : 'common';
+  return { id: srvItemUid(), baseId, rarity: r, bonus: srvRollRarityBonus(base, r), enchant: 0 };
+}
+function srvWeightedRarity(table) {
+  let total = 0; table.forEach(([, w]) => { total += w; });
+  let roll = Math.random() * total;
+  for (const [r, w] of table) { roll -= w; if (roll <= 0) return r; }
+  return table[table.length - 1][0];
+}
+function srvRollDropGear(tier) {
+  let pool, table;
+  if (tier === 'elite') { pool = SRV_SHOP.filter(i => !i.legendary); table = [['common', 50], ['rare', 35], ['epic', 15]]; }
+  else if (tier === 'boss') { pool = SRV_SHOP.slice(); table = [['common', 30], ['rare', 40], ['epic', 25], ['legendary', 5]]; }
+  else { pool = SRV_SHOP.slice(); table = [['rare', 30], ['epic', 40], ['legendary', 30]]; }
+  const item = srvPick(pool);
+  return srvMakeInstance(item.id, srvWeightedRarity(table));
+}
+function srvRollDrops(opp) {
+  const tier = srvOpponentTier(opp);
+  const mats = { scrap: 0, essence: 0, scale: 0 };
+  let gear = null;
+  if (tier === 'elite') { mats.scrap = srvRandInt(1, 2); if (Math.random() < 0.15) gear = srvRollDropGear(tier); }
+  else if (tier === 'boss') { mats.essence = srvRandInt(1, 2); if (Math.random() < 0.30) gear = srvRollDropGear(tier); }
+  else if (tier === 'raid') { mats.scale = 1; mats.essence = srvRandInt(1, 2); if (Math.random() < 0.50) gear = srvRollDropGear(tier); }
+  return { materials: mats, gear };
+}
+const SRV_MATERIAL_NAMES = { scrap: '⚙️ Scrap', essence: '🔮 Essence', scale: '🐉 Wyrm Scale' };
+function srvInstanceLabel(inst) {
+  const base = inst && srvShopItem(inst.baseId);
+  if (!base) return 'Unknown item';
+  const rname = inst.rarity && inst.rarity !== 'common' ? inst.rarity.charAt(0).toUpperCase() + inst.rarity.slice(1) + ' ' : '';
+  return (base.legendary ? '🌟 ' : '') + rname + base.name + (inst.enchant ? ' +' + inst.enchant : '');
+}
+function srvBonusText(bonus) {
+  const b = bonus || {};
+  const parts = [];
+  if (b.atk) parts.push('+' + b.atk + ' ATK');
+  if (b.str) parts.push('+' + b.str + ' STR');
+  if (b.def) parts.push('+' + b.def + ' DEF');
+  if (b.hp) parts.push('+' + b.hp + ' HP');
+  return parts.join(', ');
+}
+function srvApplyDrops(f, opp, log) {
+  srvNormalize(f);
+  const drops = srvRollDrops(opp);
+  ['scrap', 'essence', 'scale'].forEach(k => {
+    if (drops.materials[k] > 0) { f.materials[k] += drops.materials[k]; log.push('🎁 Loot: +' + drops.materials[k] + ' ' + SRV_MATERIAL_NAMES[k] + '.'); }
+  });
+  if (drops.gear) {
+    f.inventory.push(drops.gear);
+    const bt = srvBonusText(drops.gear.bonus);
+    log.push('🎁 Loot drop: ' + srvInstanceLabel(drops.gear) + (bt ? ' (' + bt + ')' : '') + ' — added to your inventory!');
+  }
+  return drops;
 }
 
 // Random matchmaking: eligible = not the requester, not resting at the Inn,
@@ -321,6 +564,17 @@ function srvRollBotItem(slot, level) {
   for (let j = 0; j < pool.length; j++) { roll -= weights[j]; if (roll <= 0) return pool[j]; }
   return pool[pool.length - 1];
 }
+// 0-3 skills a bot of this level could plausibly have equipped: drawn
+// from the skills unlocked at its level/class, tactics = equip order.
+function srvRollBotSkills(botLike) {
+  const pool = SRV_SKILLS.filter(sk => (botLike.level || 1) >= ((sk.unlock.classId && botLike.charClass === sk.unlock.classId) ? sk.unlock.classLevel : sk.unlock.level));
+  const out = [];
+  const n = Math.min(pool.length, srvRandInt(0, 3));
+  const shuffled = pool.slice();
+  for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = t; }
+  for (let i = 0; i < n; i++) out.push(shuffled[i].id);
+  return out;
+}
 function srvGenerateBot(challenger) {
   const level = Math.max(3, (challenger.level | 0) + srvRandInt(-3, 3));
   const cls = srvPick(SRV_CLASSES);
@@ -337,14 +591,15 @@ function srvGenerateBot(challenger) {
     if (k === 0) attack++; else if (k === 1) strength++; else defense++;
   }
   attack = srvVary(attack); strength = srvVary(strength); defense = srvVary(defense); maxHp = srvVary(maxHp);
-  const equipped = {}, enchants = {}, inventory = [];
+  const equipped = {}, inventory = [];
   const maxEnch = level < 8 ? 0 : Math.min(5, Math.floor((level - 6) / 3));
   ['weapon', 'armor', 'amulet', 'boots'].forEach(slot => {
     const item = srvRollBotItem(slot, level);
-    equipped[slot] = item.id; inventory.push(item.id);
-    if (maxEnch > 0 && Math.random() < 0.4) enchants[item.id] = srvRandInt(1, maxEnch);
+    const inst = { id: srvItemUid(), baseId: item.id, rarity: 'common', bonus: srvBlankBonus(), enchant: 0 };
+    if (maxEnch > 0 && Math.random() < 0.4) inst.enchant = srvRandInt(1, maxEnch);
+    equipped[slot] = inst.id; inventory.push(inst);
   });
-  return {
+  const bot = {
     id: 'bot', name: '🤖 ' + srvPick(SRV_BOT_NAMES) + ' (Bot)',
     charClass: cls.id, faction: srvPick(SRV_FACTIONS), description: '',
     level, xp: 0, gold: 0, fame: 0,
@@ -352,11 +607,18 @@ function srvGenerateBot(challenger) {
     hp: maxHp, maxHp, attack, strength, defense,
     turns: 0, lastTurnAt: 0, inventory, equipped,
     clanName: null, clanTag: null, atInn: false,
+    skills: [], tactics: [], materials: { scrap: 0, essence: 0, scale: 0 },
     wins: 0, losses: 0, pvpWins: 0, pvpLosses: 0,
-    turnCapBonus: 0, enchants, potions: { draught: 0, tonic: 0, charm: 0 },
+    turnCapBonus: 0, enchants: {}, potions: { draught: 0, tonic: 0, charm: 0 },
     buffs: { xpFights: 0, goldDoubleNext: false, suiteFights: 0 },
     prestige: 0, gildedUntil: 0, fatigue: {}, owner: null
   };
+  bot.skills = srvRollBotSkills(bot);
+  bot.tactics = bot.skills.slice();
+  // The sim reads a player-defender's CURRENT hp; bots enter at their
+  // geared max HP, like the old stat-block conversion did.
+  bot.hp = srvEffectiveStats(bot).maxHp;
+  return bot;
 }
 // Public view of a bot for the client's recap card: identity, effective
 // (gear-included) stats, and gear names.
@@ -366,11 +628,66 @@ function srvBotView(bot) {
     name: bot.name, charClass: bot.charClass, faction: bot.faction,
     level: bot.level, rating: bot.rating,
     hp: eff.maxHp, attack: eff.attack, strength: eff.strength, defense: eff.defense,
-    gear: Object.entries(bot.equipped || {}).map(([slot, itemId]) => {
-      const item = SRV_SHOP.find(i => i.id === itemId);
-      return item ? { slot, name: item.name } : null;
-    }).filter(Boolean)
+    gear: Object.entries(bot.equipped || {}).map(([slot, instanceId]) => {
+      const inst = srvFindInstance(bot, instanceId);
+      const item = inst ? srvShopItem(inst.baseId) : null;
+      return item ? { slot, name: item.name, rarity: inst.rarity || 'common' } : null;
+    }).filter(Boolean),
+    skills: (bot.tactics || []).map(id => { const sk = srvSkillById(id); return sk ? sk.name : null; }).filter(Boolean)
   };
+}
+
+/* --- Clan raids (v2.5.0) ---
+   Shared-HP clan bosses, fully server-authoritative: the server rolls
+   every hit from the fighter's stored record; clients never report
+   damage. Boss stats mirror the arena raid bosses (DEF for the hit
+   rolls, ATK/STR for the one hit back). Kill rewards — 5000g, 300 fame,
+   6 Wyrm Scales — split by each contributor's damage share and are
+   credited into stored records here (with the _srv fame watermark
+   advanced by the credited fame, so later client saves still verify). */
+const RAID_BOSSES = {
+  ssyth: { id: 'ssyth', name: 'Ssyth, the World-Wyrm', maxHp: 60000, attack: 219, strength: 206, defense: 113 },
+  ragnok: { id: 'ragnok', name: 'Ragnok, Herald of the Pit', maxHp: 90000, attack: 281, strength: 269, defense: 156 }
+};
+const RAID_FEE = 500;
+const RAID_DURATION_MS = 72 * 60 * 60 * 1000;
+const RAID_REWARDS = { gold: 5000, fame: 300, scale: 6 };
+function raidRowToView(r) {
+  if (!r) return null;
+  let contributors = {};
+  try { contributors = JSON.parse(r.contributors || '{}') || {}; } catch (e) { contributors = {}; }
+  if (typeof contributors !== 'object' || Array.isArray(contributors)) contributors = {};
+  return { id: r.id, clanTag: r.clan_tag, bossId: r.boss_id, bossName: r.boss_name, maxHp: r.max_hp, hp: r.hp, startedAt: r.started_at, endsAt: r.ends_at, contributors, status: r.status };
+}
+async function expireRaidIfNeeded(env, row) {
+  if (row && row.status === 'active' && Date.now() > Date.parse(row.ends_at)) {
+    await env.DB.prepare('UPDATE raids SET status = ? WHERE id = ?').bind('expired', row.id).run();
+    row.status = 'expired';
+  }
+  return row;
+}
+async function clanRaids(env, clanTag) {
+  const { results } = await env.DB.prepare('SELECT * FROM raids WHERE clan_tag = ? ORDER BY started_at DESC').bind(clanTag).all();
+  const rows = results || [];
+  for (const r of rows) await expireRaidIfNeeded(env, r);
+  return rows;
+}
+function raidHitDamage(f, boss) {
+  const eff = srvEffectiveStats(f);
+  let total = 0;
+  for (let i = 0; i < 5; i++) {
+    if (Math.random() * 20 + eff.attack > Math.random() * 20 + boss.defense) {
+      total += Math.max(1, Math.round(eff.strength * (0.5 + Math.random()) - boss.defense * 0.35));
+    }
+  }
+  return total;
+}
+function raidBossDamage(f, boss) {
+  const eff = srvEffectiveStats(f);
+  if (Math.random() * 20 + boss.attack > Math.random() * 20 + eff.defense) {
+    return Math.max(1, Math.round(boss.strength * (0.5 + Math.random()) - eff.defense * 0.35));
+  }
+  return 0;
 }
 
 export default {
@@ -401,6 +718,7 @@ export default {
         if (nameBan) return json({ error: nameBan }, 403);
         if (!body.id) body.id = 'f_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         if (body.rating == null) body.rating = 1000;
+        srvNormalize(body); // instance-shaped gear + v2.5.0 fields from the start
         // New fighters start clean: no pre-loaded records.
         body.fame = Math.min(body.fame | 0, 25);
         body.wins = Math.min(body.wins | 0, 2);
@@ -516,6 +834,7 @@ export default {
           log.push('🏆 Victory! +' + g + ' gold, +' + opp.fame + ' fame, +' + x + ' XP.');
           notes.forEach(n => log.push(n));
           srvGainXp(fighter, x, log);
+          srvApplyDrops(fighter, opp, log);
         } else { fighter.losses++; log.push('💀 Defeat. Heal at the Red Dragon Inn and try a weaker opponent.'); }
         await env.DB.prepare('INSERT INTO fights (fighter_id,type,opponent,won,text) VALUES (?,?,?,?,?)')
           .bind(fighter.id, 'arena', opp.name, r.won ? 1 : 0, (r.won ? 'Beat ' : 'Lost to ') + opp.name + ' in ' + r.rounds + ' rounds').run();
@@ -558,13 +877,12 @@ export default {
           return json({ error: 'Too fast: fights are limited to one per second per fighter.' }, 429);
         }
         // Generate the bot and roll the bout entirely server-side; the
-        // bot exists only for this response and is never persisted.
+        // bot exists only for this response and is never persisted. The
+        // bot fights as a full player-defender, skills included.
         const bot = srvGenerateBot(fighter);
-        const botEff = srvEffectiveStats(bot);
-        const defender = { name: bot.name, hp: botEff.maxHp, attack: botEff.attack, strength: botEff.strength, defense: botEff.defense };
         const oldRating = fighter.rating | 0;
         fighter.turns -= 2;
-        const r = srvSimulateFight(fighter, defender);
+        const r = srvSimulateFight(fighter, bot, true);
         const log = r.log.slice();
         fighter.hp = r.attackerHpLeft;
         // Rating: the SAME Elo delta /pvp/result computes for a human
@@ -595,6 +913,111 @@ export default {
         const saved = await upsertFighter(env, fighter);
         await recordIp(env, fighter.id, clientIp);
         return json({ fighter: saved, bot: srvBotView(bot), won: r.won, rounds: r.rounds, log });
+      }
+
+      if (path === '/raids' && request.method === 'GET') {
+        const clanTag = url.searchParams.get('clanTag');
+        if (!clanTag) return json({ error: 'clanTag query param is required' }, 400);
+        const rows = await clanRaids(env, clanTag);
+        const active = rows.find(r => r.status === 'active') || null;
+        return json({ active: raidRowToView(active), latest: raidRowToView(rows[0] || null) });
+      }
+      if (path === '/raids' && request.method === 'POST') {
+        const b = await request.json();
+        if (!b.fighterId) return json({ error: 'fighterId is required' }, 400);
+        const boss = RAID_BOSSES[b.bossId];
+        if (!boss) return json({ error: 'Unknown raid boss.' }, 400);
+        const fighter = await getFighter(env, b.fighterId);
+        if (!fighter) return json({ error: 'fighter not found' }, 404);
+        const nameBan = await getBan(env, 'name', fighter.name);
+        if (nameBan) return json({ error: nameBan }, 403);
+        srvNormalize(fighter);
+        if (!fighter.clanTag) return json({ error: 'Your fighter is not in a clan — found one before summoning a raid.' }, 400);
+        const rows = await clanRaids(env, fighter.clanTag);
+        if (rows.some(r => r.status === 'active')) return json({ error: 'Your clan already has an active raid.' }, 409);
+        if ((fighter.gold | 0) < RAID_FEE) return json({ error: 'Summoning a raid costs ' + RAID_FEE + ' gold — you have ' + (fighter.gold | 0) + '.' }, 400);
+        fighter.gold -= RAID_FEE;
+        const now = new Date();
+        const raid = {
+          id: 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+          clan_tag: fighter.clanTag, boss_id: boss.id, boss_name: boss.name,
+          max_hp: boss.maxHp, hp: boss.maxHp,
+          started_at: now.toISOString(), ends_at: new Date(now.getTime() + RAID_DURATION_MS).toISOString(),
+          contributors: {}, status: 'active'
+        };
+        await env.DB.prepare('INSERT INTO raids (id, clan_tag, boss_id, boss_name, max_hp, hp, started_at, ends_at, contributors, status) VALUES (?,?,?,?,?,?,?,?,?,?)')
+          .bind(raid.id, raid.clan_tag, raid.boss_id, raid.boss_name, raid.max_hp, raid.hp, raid.started_at, raid.ends_at, JSON.stringify(raid.contributors), raid.status).run();
+        const saved = await upsertFighter(env, fighter);
+        await recordIp(env, fighter.id, clientIp);
+        return json({ raid: raidRowToView(raid), fighter: saved }, 201);
+      }
+      const raidHitMatch = path.match(/^\/raids\/(.+)\/hit$/);
+      if (raidHitMatch && request.method === 'POST') {
+        const b = await request.json();
+        if (!b.fighterId) return json({ error: 'fighterId is required' }, 400);
+        const raidRow = await env.DB.prepare('SELECT * FROM raids WHERE id = ?').bind(decodeURIComponent(raidHitMatch[1])).first();
+        if (!raidRow) return json({ error: 'raid not found' }, 404);
+        const fighter = await getFighter(env, b.fighterId);
+        if (!fighter) return json({ error: 'fighter not found' }, 404);
+        const nameBan = await getBan(env, 'name', fighter.name);
+        if (nameBan) return json({ error: nameBan }, 403);
+        srvNormalize(fighter);
+        await expireRaidIfNeeded(env, raidRow);
+        if (raidRow.status === 'expired') return json({ error: 'This raid has expired — the boss slipped away.' }, 400);
+        if (raidRow.status !== 'active') return json({ error: 'This raid is over.' }, 400);
+        if (!fighter.clanTag || fighter.clanTag !== raidRow.clan_tag) return json({ error: 'Only fighters of clan [' + raidRow.clan_tag + '] can hit this raid boss.' }, 403);
+        if (fighter.atInn) return json({ error: 'You are checked in at the Red Dragon Inn — check out to raid.' }, 400);
+        if (fighter.hp <= 0) return json({ error: 'You are knocked out — rest at the Red Dragon Inn first.' }, 400);
+        srvRegenTurns(fighter);
+        if (fighter.turns < 1) return json({ error: 'Not enough turns (' + fighter.turns + '/1). Turns regenerate 1 every 5 minutes, or rest at the Inn.' }, 400);
+        let contributors = {};
+        try { contributors = JSON.parse(raidRow.contributors || '{}') || {}; } catch (e) { contributors = {}; }
+        if (typeof contributors !== 'object' || Array.isArray(contributors)) contributors = {};
+        const mine = contributors[fighter.id] || { name: fighter.name, damage: 0, lastHit: 0 };
+        if (mine.lastHit && Date.now() - mine.lastHit < 2000) return json({ error: 'Too fast: raid hits are limited to one every 2 seconds.' }, 429);
+        const boss = RAID_BOSSES[raidRow.boss_id];
+        if (!boss) return json({ error: 'Unknown raid boss.' }, 400);
+        fighter.turns -= 1;
+        const dealt = Math.min(raidHitDamage(fighter, boss), raidRow.hp);
+        const back = raidBossDamage(fighter, boss);
+        fighter.hp = Math.max(0, fighter.hp - back);
+        raidRow.hp -= dealt;
+        mine.name = fighter.name; mine.damage += dealt; mine.lastHit = Date.now();
+        contributors[fighter.id] = mine;
+        let killed = false;
+        let myRewards = null;
+        if (raidRow.hp <= 0) {
+          killed = true;
+          raidRow.hp = 0; raidRow.status = 'dead';
+          const total = Object.values(contributors).reduce((a, c) => a + (c.damage || 0), 0) || 1;
+          // Credit every contributor's stored record. The hitter is
+          // credited from the in-memory copy so this hit's HP/turn
+          // changes survive; everyone else is reloaded and saved.
+          for (const [fid, c] of Object.entries(contributors)) {
+            const share = (c.damage || 0) / total;
+            const goldShare = Math.floor(RAID_REWARDS.gold * share);
+            const fameShare = Math.floor(RAID_REWARDS.fame * share);
+            const scaleShare = Math.floor(RAID_REWARDS.scale * share);
+            if (fid === fighter.id) {
+              fighter.gold += goldShare; fighter.fame += fameShare; fighter.materials.scale += scaleShare;
+              if (fighter._srv && typeof fighter._srv.fame === 'number') fighter._srv.fame += fameShare;
+              myRewards = { gold: goldShare, fame: fameShare, scale: scaleShare };
+            } else {
+              const cf = await getFighter(env, fid);
+              if (!cf) continue;
+              srvNormalize(cf);
+              cf.gold += goldShare; cf.fame += fameShare; cf.materials.scale += scaleShare;
+              if (cf._srv && typeof cf._srv.fame === 'number') cf._srv.fame += fameShare;
+              await upsertFighter(env, cf);
+            }
+          }
+        }
+        await env.DB.prepare('UPDATE raids SET hp = ?, contributors = ?, status = ? WHERE id = ?')
+          .bind(raidRow.hp, JSON.stringify(contributors), raidRow.status, raidRow.id).run();
+        const saved = await upsertFighter(env, fighter);
+        await recordIp(env, fighter.id, clientIp);
+        raidRow.contributors = JSON.stringify(contributors);
+        return json({ raid: raidRowToView(raidRow), dealt, bossDamage: back, fighter: saved, killed, rewards: myRewards });
       }
 
       if (path === '/leaderboard' && request.method === 'GET') {
