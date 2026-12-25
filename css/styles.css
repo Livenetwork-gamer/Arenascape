@@ -169,4 +169,10 @@ body.ny-theme .stat-grid div{background:linear-gradient(180deg,#1a2442,#10182c)}
 body.ny-theme .fab-menu-card{background:linear-gradient(180deg,#141c33,#10182c)}
 @media(max-width:640px){
   body.ny-theme .hud-inner{background:linear-gradient(180deg,#1a2547,#131d38);border-color:#54679c;box-shadow:0 10px 30px rgba(0,0,0,.4),0 0 0 1px rgba(232,179,75,.16),inset 0 1px 0 rgba(255,255,255,.06)}
+  /* v2.5.1a hotfix: on mobile .hud is the transparent sticky SHELL (the
+     card visuals live on .hud-inner above). The global .hud theme rule
+     out-specifies the shell's background:none and painted it solid,
+     leaving a full-height empty card on screen while scrolling. Keep
+     the shell invisible; the theme shows on the inner card only. */
+  body.ny-theme .hud{background:none;border:none;box-shadow:none}
 }

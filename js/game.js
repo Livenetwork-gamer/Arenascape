@@ -14,7 +14,7 @@ const CONFIG = {
 };
 
 /* ---------------- Static game data ---------------- */
-const GAME_VERSION = '2.5.1';
+const GAME_VERSION = '2.5.1a';
 const CLASSES = [
   { id: 'knight', name: 'Knight', flavor: 'Sworn shields of the arena — first in, last out.', blurb: 'Balanced and tough. +2 Defense, +1 Attack.', bonus: { defense: 2, attack: 1 } },
   { id: 'duelist', name: 'Duelist', flavor: 'All flourish and first blood; defence is a rumour they have heard of.', blurb: 'A pure Attack specialist — lands hits more often than anyone. +3 Attack.', bonus: { attack: 3 } },
